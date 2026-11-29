@@ -193,8 +193,11 @@ constexpr std::array<std::pair<const char*, Swerling>, 2> kSwerlingNames{
     {{"0", Swerling::Zero}, {"1", Swerling::One}}};
 constexpr std::array<std::pair<const char*, MtiType>, 3> kMtiNames{
     {{"none", MtiType::None}, {"two_pulse", MtiType::TwoPulse}, {"three_pulse", MtiType::ThreePulse}}};
-constexpr std::array<std::pair<const char*, CfarType>, 2> kCfarNames{
-    {{"ca", CfarType::CellAveraging}, {"os", CfarType::OrderedStatistic}}};
+constexpr std::array<std::pair<const char*, CfarType>, 4> kCfarNames{
+    {{"ca", CfarType::CellAveraging},
+     {"os", CfarType::OrderedStatistic},
+     {"go", CfarType::GreatestOf},
+     {"so", CfarType::SmallestOf}}};
 
 void require(bool ok, const std::string& message) {
     if (!ok) {
@@ -415,7 +418,17 @@ std::string_view to_string(MtiType type) noexcept {
 }
 
 std::string_view to_string(CfarType type) noexcept {
-    return type == CfarType::CellAveraging ? "CA-CFAR" : "OS-CFAR";
+    switch (type) {
+        case CfarType::CellAveraging:
+            return "CA-CFAR";
+        case CfarType::OrderedStatistic:
+            return "OS-CFAR";
+        case CfarType::GreatestOf:
+            return "GO-CFAR";
+        case CfarType::SmallestOf:
+            return "SO-CFAR";
+    }
+    return "unknown";
 }
 
 std::string_view to_string(Swerling model) noexcept { return model == Swerling::Zero ? "Swerling 0" : "Swerling 1"; }

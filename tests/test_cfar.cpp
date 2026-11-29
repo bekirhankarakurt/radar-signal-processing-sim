@@ -1,6 +1,7 @@
 #include "radar/cfar.hpp"
 #include "test_framework.hpp"
 
+#include <cmath>
 #include <random>
 
 using namespace radar;
@@ -120,6 +121,110 @@ TEST(rejects_window_larger_than_map) {
     const CfarDetector det(CfarType::CellAveraging, {2, 1, 8, 3}, 1e-3);
     CHECK_THROWS(det.detect(RealMatrix(10, 64, 1.0)));
     CHECK_THROWS(CfarDetector(CfarType::CellAveraging, {1, 1, 0, 0}, 1e-3));
+}
+
+TEST(go_so_alpha_inverts_the_pfa_expression) {
+    for (const std::size_t n : {2u, 16u, 32u, 48u, 100u}) {
+        const std::size_t half = n / 2;
+        for (const double pfa : {1e-3, 1e-4, 1e-5, 1e-6}) {
+            const double go = go_cfar_alpha(n, pfa);
+            const double so = so_cfar_alpha(n, pfa);
+            CHECK_NEAR(go_cfar_pfa(half, go) / pfa, 1.0, 1e-9);
+            CHECK_NEAR(so_cfar_pfa(half, so) / pfa, 1.0, 1e-9);
+        }
+    }
+    CHECK_THROWS(go_cfar_alpha(0, 1e-3));
+    CHECK_THROWS(go_cfar_alpha(3, 1e-3));
+    CHECK_THROWS(so_cfar_alpha(8, 0.0));
+    CHECK_THROWS(so_cfar_alpha(8, 1.0));
+}
+
+TEST(so_scale_exceeds_ca_which_exceeds_go) {
+    // The greatest-of half-mean is biased high, so the multiplier that restores the design
+    // Pfa is the smallest of the three. The smallest-of mean is biased low, so its multiplier
+    // is the largest. Same N and Pfa throughout.
+    for (const std::size_t n : {16u, 32u, 64u, 128u}) {
+        for (const double pfa : {1e-3, 1e-6}) {
+            const double go = go_cfar_alpha(n, pfa);
+            const double ca = ca_cfar_alpha(n, pfa);
+            const double so = so_cfar_alpha(n, pfa);
+            CHECK(so > ca);
+            CHECK(ca > go);
+        }
+    }
+}
+
+TEST(go_so_cfar_false_alarm_rate_matches_design) {
+    const double pfa = 1e-2;
+    const CfarWindow w{1, 1, 4, 2};
+    for (const auto type : {CfarType::GreatestOf, CfarType::SmallestOf}) {
+        const CfarDetector det(type, w, pfa);
+        std::size_t hits = 0;
+        std::size_t tested = 0;
+        for (std::size_t i = 0; i < 12; ++i) {
+            const CfarResult r = det.detect(exponential_noise(240, 64, 2000 + i));
+            hits += r.detection_count;
+            tested += r.tested_cells;
+        }
+        const double empirical = static_cast<double>(hits) / static_cast<double>(tested);
+        const double se = std::sqrt(pfa * (1.0 - pfa) / static_cast<double>(tested));
+        CHECK_NEAR(empirical, pfa, 6.0 * se);
+    }
+}
+
+TEST(go_cfar_has_fewer_false_alarms_at_a_clutter_edge) {
+    constexpr std::size_t kRows = 180;
+    constexpr std::size_t kCols = 48;
+    constexpr std::size_t kEdge = 90;
+    const CfarWindow w{2, 1, 6, 2};
+    const double pfa = 1e-2;
+    RealMatrix map = exponential_noise(kRows, kCols, 42);
+    for (std::size_t r = kEdge; r < kRows; ++r) {
+        for (std::size_t d = 0; d < kCols; ++d) {
+            map(r, d) *= 100.0;
+        }
+    }
+    const CfarResult ca = CfarDetector(CfarType::CellAveraging, w, pfa).detect(map);
+    const CfarResult go = CfarDetector(CfarType::GreatestOf, w, pfa).detect(map);
+    const std::size_t hr = w.guard_range + w.train_range;
+    std::size_t ca_hits = 0;
+    std::size_t go_hits = 0;
+    for (std::size_t r = kEdge; r < kEdge + hr; ++r) {
+        for (std::size_t d = 0; d < kCols; ++d) {
+            ca_hits += static_cast<std::size_t>(ca.detections(r, d));
+            go_hits += static_cast<std::size_t>(go.detections(r, d));
+        }
+    }
+    CHECK(go_hits < ca_hits);
+}
+
+TEST(so_cfar_detects_a_weaker_neighbour_that_ca_misses) {
+    RealMatrix map(100, 32, 1.0);
+    map(50, 10) = 1000.0;
+    map(54, 10) = 158.0;
+    const CfarWindow w{1, 0, 8, 1};
+    const CfarResult ca = CfarDetector(CfarType::CellAveraging, w, 1e-6).detect(map);
+    const CfarResult so = CfarDetector(CfarType::SmallestOf, w, 1e-6).detect(map);
+    CHECK(ca.detections(50, 10) == 1);
+    CHECK(ca.detections(54, 10) == 0);
+    CHECK(so.detections(50, 10) == 1);
+    CHECK(so.detections(54, 10) == 1);
+    CHECK_NEAR(so.noise_estimate(54, 10), 1.0, 1e-9);
+}
+
+TEST(go_so_single_cell_test_agrees_with_full_map) {
+    const RealMatrix map = exponential_noise(72, 20, 1234);
+    const CfarWindow w{1, 1, 4, 2};
+    const std::size_t hr = w.guard_range + w.train_range;
+    for (const auto type : {CfarType::GreatestOf, CfarType::SmallestOf}) {
+        const CfarDetector det(type, w, 0.05);
+        const CfarResult r = det.detect(map);
+        for (std::size_t row = hr; row + hr < map.rows(); ++row) {
+            for (std::size_t d = 0; d < map.cols(); ++d) {
+                CHECK(det.test_cell(map, row, d) == (r.detections(row, d) == 1));
+            }
+        }
+    }
 }
 
 TEST_MAIN()

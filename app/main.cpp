@@ -34,7 +34,7 @@ Options:
   --cpis <n>           override [simulation] cpis
   --seed <n>           override [simulation] seed
   --trials <n>         override [monte_carlo] trials
-  --cfar <ca|os>       override [processing] cfar
+  --cfar <ca|os|go|so> override [processing] cfar
   --mti <none|two_pulse|three_pulse>
                        override [processing] mti
   --swerling <0|1>     override [monte_carlo] swerling
@@ -139,8 +139,12 @@ void apply_overrides(const Options& o, radar::Scenario& s) {
             s.processing.cfar = radar::CfarType::CellAveraging;
         } else if (*o.cfar == "os") {
             s.processing.cfar = radar::CfarType::OrderedStatistic;
+        } else if (*o.cfar == "go") {
+            s.processing.cfar = radar::CfarType::GreatestOf;
+        } else if (*o.cfar == "so") {
+            s.processing.cfar = radar::CfarType::SmallestOf;
         } else {
-            throw UsageError("--cfar expects ca or os");
+            throw UsageError("--cfar expects ca, os, go or so");
         }
     }
     if (o.mti) {

@@ -1,5 +1,6 @@
 #include "radar/statistics.hpp"
 
+#include "radar/cfar.hpp"
 #include "radar/types.hpp"
 
 #include <algorithm>
@@ -73,6 +74,15 @@ double pd_swerling1_os_cfar(double snr_linear, std::size_t training_cells, std::
         log_pd += std::log(ni / (ni + scaled));
     }
     return std::exp(log_pd);
+}
+
+double pd_swerling1_go_cfar(double snr_linear, std::size_t training_cells, double alpha) noexcept {
+    // Swerling 1 scales the exponential mean by (1 + SNR), which divides T = alpha/M by the same factor.
+    return go_cfar_pfa(training_cells / 2, alpha / (1.0 + snr_linear));
+}
+
+double pd_swerling1_so_cfar(double snr_linear, std::size_t training_cells, double alpha) noexcept {
+    return so_cfar_pfa(training_cells / 2, alpha / (1.0 + snr_linear));
 }
 
 }  // namespace radar

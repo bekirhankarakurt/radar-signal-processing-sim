@@ -6,6 +6,10 @@ project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- GO-CFAR and SO-CFAR (greatest-of / smallest-of cell averaging) with closed-form Pfa and Swerling 1 Pd, selectable as `go` and `so`.
+
 ## [1.0.0] - 2026-11-04
 
 ### Added

@@ -23,4 +23,10 @@ namespace radar {
 [[nodiscard]] double pd_swerling1_os_cfar(double snr_linear, std::size_t training_cells, std::size_t rank,
                                           double alpha) noexcept;
 
+/// Pd of a Swerling 1 target behind a GO-CFAR: the GO Pfa formula with T replaced by T/(1+SNR).
+[[nodiscard]] double pd_swerling1_go_cfar(double snr_linear, std::size_t training_cells, double alpha) noexcept;
+
+/// Pd of a Swerling 1 target behind an SO-CFAR: the SO Pfa formula with T replaced by T/(1+SNR).
+[[nodiscard]] double pd_swerling1_so_cfar(double snr_linear, std::size_t training_cells, double alpha) noexcept;
+
 }  // namespace radar

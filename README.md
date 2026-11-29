@@ -16,7 +16,7 @@
 
 ## Why / what
 
-- **End-to-end chain.** Simulates the raw I/Q data cube, then runs LFM pulse compression, the corner turn, the MTI canceller, the Doppler FFT, 2-D CA-/OS-CFAR, clustering and a track-before-display tracker.
+- **End-to-end chain.** Simulates the raw I/Q data cube, then runs LFM pulse compression, the corner turn, the MTI canceller, the Doppler FFT, 2-D CA-, GO-, SO- or OS-CFAR, clustering and a track-before-display tracker.
 - **Physics, not just pictures.** Target amplitudes come from the radar range equation and thermal noise from kT₀BF. Swerling 0/1 fluctuation and Gaussian-spectrum ground clutter are included.
 - **Verified against theory.** The tests check range resolution, matched-filter gain, sidelobe levels, the Doppler bin, CFAR Pfa and Pd against closed-form results. The Monte Carlo mode measures Pd vs SNR through the whole chain.
 - **Built for speed.** Uses its own radix-2 FFT, contiguous row-major data cubes, a tiled corner turn, an O(1)-per-cell CA-CFAR on a summed-area table and optional OpenMP. Results stay identical whatever the thread count, and every stage reports its own timing.
@@ -103,7 +103,7 @@ radar_sim --help | --version
 
 -o, --output <dir>   output directory (default: out)
 --cpis <n> / --seed <n> / --trials <n>         override scenario values
---cfar <ca|os>  --mti <none|two_pulse|three_pulse>  --swerling <0|1>
+--cfar <ca|os|go|so>  --mti <none|two_pulse|three_pulse>  --swerling <0|1>
 --threads <n>        OpenMP thread count (default: all cores)
 --dynamic-range <dB> PPM image dynamic range (default: 60)
 -q, --quiet          only print the summary and timing
@@ -129,7 +129,7 @@ The format is INI. `;` and `#` start comments. Repeat `[target]` once per target
 | | `max_range_m` | `12000` | Processed range window (must fit in c/2PRF) |
 | `[processing]` | `range_window`, `doppler_window` | `taylor`, `hamming` | `none`, `hann`, `hamming` or `taylor` (+ `_taylor_nbar`, `_taylor_sll_db`) |
 | | `mti` | `none` | `none`, `two_pulse` or `three_pulse` |
-| | `cfar`, `cfar_pfa` | `ca`, `1e-6` | Detector and design false-alarm probability |
+| | `cfar`, `cfar_pfa` | `ca`, `1e-6` | Detector (`ca`, `os`, `go` or `so`) and design false-alarm probability |
 | | `guard_range`, `guard_doppler` | `2`, `1` | Guard cells (half-width) |
 | | `train_range`, `train_doppler` | `8`, `4` | Training cells (half-width) |
 | | `os_rank` | `0.75` | OS-CFAR order statistic k/N |
@@ -220,7 +220,7 @@ CA-CFAR confirms 1 track, because the lead sits in the wingman's reference windo
  +-------------------+
      |
      v
- +-------------------+   CA: summed-area table, O(1)/cell   OS: k-th order statistic
+ +-------------------+   CA/GO/SO: summed-area table, O(1)/cell   OS: k-th order statistic
  | 2-D CFAR          |   Doppler axis circular, optional zero-velocity notch
  +-------------------+
      |
@@ -256,6 +256,8 @@ $$\text{CA:}\quad x_0 > \alpha\,\frac{1}{N}\sum_{i=1}^{N} x_i, \qquad \alpha = N
 
 $$\text{OS:}\quad x_0 > \alpha\, x_{(k)}, \qquad P_{fa} = \prod_{i=0}^{k-1} \frac{N-i}{N-i+\alpha}$$
 
+**GO-CFAR and SO-CFAR** split the same $N$ cells into a leading half and a lagging half of $M = N/2$ along range (the Doppler axis stays circular). The statistic $Z$ is the greater half-mean (GO) or the smaller one (SO), and the test is $x_0 > \alpha Z$. The scale factor is the Gandhi and Kassam (1988) solution, with $T = \alpha/M$ the multiplier on a half-window sum. A Swerling 1 target reuses that false-alarm formula with $T$ replaced by $T/(1+\mathrm{SNR})$. GO holds the false-alarm rate down where the background power steps in range; SO keeps a second, weaker target visible when a stronger one occupies the other half. Both half-means are biased (GO high, SO low); the map still displays the statistic the threshold used.
+
 **Swerling 1 detection** (used as the reference in the Pd table):
 
 $$P_d^{\text{ideal}} = P_{fa}^{1/(1+\mathrm{SNR})}, \qquad P_d^{\text{CA}} = \left(1 + \frac{\alpha}{N(1+\mathrm{SNR})}\right)^{-N}$$
@@ -270,7 +272,7 @@ For Swerling 0 the reference is $P_d = Q_1\!\left(\sqrt{2\,\mathrm{SNR}}, \sqrt{
 | Noise normalised to unit power at every stage | Every number in the chain is an SNR, and the tests can check gains exactly | Absolute power (W) is only visible in `info` |
 | Stop-and-hop target model | Exact per-pulse phase gives correct Doppler. Intra-pulse Doppler is negligible here (fd·T ≪ 1) | No range-Doppler coupling of the LFM for very fast targets |
 | Exact Gaussian clutter spectrum (Cholesky colouring) | An AR(1) model has a Lorentzian spectrum whose tails leak clutter into every Doppler bin | O(N_p²) per clutter cell, done once per CPI |
-| CA-CFAR on a summed-area table | O(1) per cell whatever the window size | Precision depends on the double-precision running sums (fine for this dynamic range) |
+| CA/GO/SO-CFAR on a summed-area table | O(1) per cell whatever the window size. GO resists clutter edges; SO resists a second target in the other half | GO's noise estimate is biased high and SO's is biased low. Precision depends on the double-precision running sums |
 | OS-CFAR with `nth_element` | Robust against interfering targets and clutter edges | O(N) per cell: 1.2 s per CPI on the benchmark map (N = 652) vs 7 ms for CA |
 | Tapered windows | −35 to −43 dB sidelobes keep strong targets from masking weak ones | Wider main lobes and 1–1.5 dB SNR loss. They also correlate the reference cells, so measured Pfa is about 2x the design value (it matches when both windows are rectangular) |
 | Deterministic per-pulse RNG streams (xoshiro256**) | Bit-identical results for any OpenMP thread count | One seed derivation per pulse, clutter cell and trial |
@@ -322,7 +324,7 @@ The memory-bound stages (corner turn, MTI, CFAR) scale less well than the FFT st
 ctest --test-dir build --output-on-failure
 ```
 
-There are 12 dependency-free test executables with 66 cases in total and about 95% line coverage. Each checks an analytic expectation instead of a stored output:
+There are 12 dependency-free test executables with 73 cases in total and about 95% line coverage. Each checks an analytic expectation instead of a stored output:
 
 | Area | Checks |
 |---|---|
@@ -330,7 +332,7 @@ There are 12 dependency-free test executables with 66 cases in total and about 9
 | Windows | Hamming −42.7 dB and rectangular −13.26 dB PSL, Taylor PSL within design, Hamming loss 1.34 dB |
 | Pulse compression | Peak at the true delay, gain = N samples, −3 dB width = 0.886·c/2B (±5%), PSLR −13.3 dB, unit noise power, two targets 2ΔR apart resolved |
 | Doppler / MTI | Tone lands in bin k, coherent gain, noise preserved, DC cancelled, \|H(f)\|² matches theory |
-| CFAR | α closed forms, empirical Pfa within ±15% of 10⁻³ on 1 M cells (CA and OS), Doppler wrap, OS resists masking where CA fails |
+| CFAR | α closed forms, empirical Pfa within ±15% of 10⁻³ on 1 M cells (CA and OS) and within a few standard errors of 10⁻² (GO and SO), Doppler wrap, OS and SO resist masking where CA fails, GO has fewer clutter-edge false alarms than CA |
 | Chain | Radar equation by hand, peak SNR = sample SNR + gains (±0.2 dB), Doppler sign, MTI clutter suppression > 30 dB, determinism across thread counts, tracks confirmed |
 | Statistics | Marcum Q vs independent series, textbook Pd = 0.9 SNRs (13.2 / 21.1 dB) |
 | Monte Carlo | Simulated Swerling 1 Pd within 0.08 of the CA-CFAR closed form |
@@ -370,7 +372,7 @@ CI runs GCC and Clang Release builds with `-Werror`, an ASan/UBSan job, a build 
 │   ├── pulse_compression.hpp     # FFT matched filter
 │   ├── mti.hpp                   # 2/3-pulse cancellers
 │   ├── doppler.hpp               # slow-time FFT, range-Doppler axes
-│   ├── cfar.hpp                  # CA / OS 2-D CFAR
+│   ├── cfar.hpp                  # CA / GO / SO / OS 2-D CFAR
 │   ├── clustering.hpp            # connected components + centroid
 │   ├── tracker.hpp               # M-of-N track-before-display
 │   ├── chain.hpp                 # ProcessingChain, run_simulation
@@ -395,7 +397,8 @@ CI runs GCC and Clang Release builds with `-Werror`, an ASan/UBSan job, a build 
 - [x] HTML viewer, static release binaries, API docs and coverage on Pages
 - [ ] Phase-coded waveforms (Barker, P4) and ambiguity-function plots
 - [ ] Staggered PRF and range/Doppler ambiguity resolution
-- [ ] GO/SO-CFAR and clutter-map CFAR
+- [x] GO/SO-CFAR
+- [ ] Clutter-map CFAR
 - [ ] Sidelobe blanking of strong-target range/Doppler sidelobes
 - [ ] Kalman-filter tracker with IMM and track-quality metrics
 - [ ] Single-precision / SIMD FFT path

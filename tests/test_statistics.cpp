@@ -62,6 +62,15 @@ TEST(cfar_pd_reduces_to_pfa_and_approaches_ideal) {
     const double os_alpha = os_cfar_alpha(48, 36, 1e-4);
     CHECK_NEAR(pd_swerling1_os_cfar(0.0, 48, 36, os_alpha), 1e-4, 1e-9);
     CHECK(pd_swerling1_os_cfar(100.0, 48, 36, os_alpha) > 0.85);
+
+    const double go_alpha = go_cfar_alpha(n, 1e-4);
+    const double so_alpha = so_cfar_alpha(n, 1e-4);
+    CHECK_NEAR(pd_swerling1_go_cfar(0.0, n, go_alpha), 1e-4, 1e-9);
+    CHECK_NEAR(pd_swerling1_so_cfar(0.0, n, so_alpha), 1e-4, 1e-9);
+    CHECK(pd_swerling1_go_cfar(50.0, n, go_alpha) < pd_swerling1_ideal(50.0, 1e-4));
+    CHECK(pd_swerling1_so_cfar(50.0, n, so_alpha) < pd_swerling1_ideal(50.0, 1e-4));
+    CHECK(pd_swerling1_go_cfar(100.0, n, go_alpha) > 0.85);
+    CHECK(pd_swerling1_so_cfar(100.0, n, so_alpha) > 0.85);
 }
 
 TEST_MAIN()

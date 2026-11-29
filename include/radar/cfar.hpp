@@ -34,6 +34,23 @@ struct CfarResult {
 /// Analytic false-alarm probability of an OS-CFAR for a given scale factor.
 [[nodiscard]] double os_cfar_pfa(std::size_t training_cells, std::size_t rank, double alpha) noexcept;
 
+/// Analytic GO-CFAR false-alarm probability for square-law exponential noise.
+/// `half_cells` is M = N/2 and `alpha` multiplies the greater half-mean
+/// (T = alpha/M multiplies the half-sum; Gandhi and Kassam, 1988).
+[[nodiscard]] double go_cfar_pfa(std::size_t half_cells, double alpha) noexcept;
+
+/// Analytic SO-CFAR false-alarm probability. Same arguments as go_cfar_pfa,
+/// with `alpha` multiplying the smaller half-mean.
+[[nodiscard]] double so_cfar_pfa(std::size_t half_cells, double alpha) noexcept;
+
+/// GO-CFAR scale factor solving go_cfar_pfa(N/2, alpha) = pfa.
+/// `training_cells` (N) must be even and at least 2.
+[[nodiscard]] double go_cfar_alpha(std::size_t training_cells, double pfa);
+
+/// SO-CFAR scale factor solving so_cfar_pfa(N/2, alpha) = pfa.
+/// `training_cells` (N) must be even and at least 2.
+[[nodiscard]] double so_cfar_alpha(std::size_t training_cells, double pfa);
+
 /// 2-D CFAR over a range-Doppler power map. The Doppler axis is treated as circular;
 /// range cells whose window would leave the map are not tested.
 class CfarDetector {
@@ -53,6 +70,7 @@ public:
 private:
     [[nodiscard]] CfarResult detect_ca(const RealMatrix& map) const;
     [[nodiscard]] CfarResult detect_os(const RealMatrix& map) const;
+    [[nodiscard]] CfarResult detect_go_so(const RealMatrix& map) const;
 
     CfarType type_;
     CfarWindow window_;

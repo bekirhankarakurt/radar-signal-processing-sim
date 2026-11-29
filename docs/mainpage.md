@@ -1,7 +1,7 @@
 # radar-signal-processing-sim API {#mainpage}
 
 C++17 pulse-Doppler radar simulator: scenario model, LFM pulse compression, MTI,
-Doppler processing, 2-D CA/OS-CFAR, clustering, tracking and Monte Carlo
+Doppler processing, 2-D CA/GO/SO/OS-CFAR, clustering, tracking and Monte Carlo
 detection analysis. No third-party dependencies.
 
 ## Processing chain
@@ -14,7 +14,7 @@ detection analysis. No third-party dependencies.
 | Corner turn | radar::transpose() |
 | MTI | radar::apply_mti() |
 | Doppler | radar::DopplerProcessor |
-| Detection | radar::CfarDetector (CA via summed-area table, OS via `nth_element`) |
+| Detection | radar::CfarDetector (CA/GO/SO via summed-area table, OS via `nth_element`) |
 | Clustering | radar::cluster_detections() |
 | Tracking | radar::Tracker (M-of-N confirmation, alpha-beta smoothing) |
 | Whole chain | radar::ProcessingChain, radar::run_simulation() |

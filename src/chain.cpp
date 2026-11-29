@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <optional>
+#include <string>
 
 namespace radar {
 namespace {
@@ -74,7 +75,8 @@ CpiResult ProcessingChain::process(const ComplexMatrix& cube, std::size_t cpi, S
     CpiResult result;
     result.rd_map = range_doppler_map(cube, timer);
     {
-        const MaybeScope s(timer, scenario_.processing.cfar == CfarType::CellAveraging ? "CA-CFAR" : "OS-CFAR");
+        const std::string cfar_name{to_string(scenario_.processing.cfar)};
+        const MaybeScope s(timer, cfar_name.c_str());
         result.cfar = cfar_.detect(result.rd_map);
         const double notch = scenario_.processing.clutter_notch_mps;
         if (notch > 0.0) {

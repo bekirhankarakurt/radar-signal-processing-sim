@@ -93,9 +93,20 @@ MonteCarloResult run_monte_carlo(const Scenario& input, StageTimer& timer) {
                 p.pd_cfar = std::numeric_limits<double>::quiet_NaN();
             } else {
                 p.pd_ideal = pd_swerling1_ideal(snr, pfa);
-                p.pd_cfar = cfar.type() == CfarType::CellAveraging
-                                ? pd_swerling1_ca_cfar(snr, result.training_cells, cfar.alpha())
-                                : pd_swerling1_os_cfar(snr, result.training_cells, cfar.os_rank(), cfar.alpha());
+                switch (cfar.type()) {
+                    case CfarType::CellAveraging:
+                        p.pd_cfar = pd_swerling1_ca_cfar(snr, result.training_cells, cfar.alpha());
+                        break;
+                    case CfarType::OrderedStatistic:
+                        p.pd_cfar = pd_swerling1_os_cfar(snr, result.training_cells, cfar.os_rank(), cfar.alpha());
+                        break;
+                    case CfarType::GreatestOf:
+                        p.pd_cfar = pd_swerling1_go_cfar(snr, result.training_cells, cfar.alpha());
+                        break;
+                    case CfarType::SmallestOf:
+                        p.pd_cfar = pd_swerling1_so_cfar(snr, result.training_cells, cfar.alpha());
+                        break;
+                }
             }
             result.points.push_back(p);
         }

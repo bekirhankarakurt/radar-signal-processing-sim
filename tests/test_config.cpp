@@ -119,7 +119,15 @@ TEST(shipped_scenarios_load) {
 TEST(enum_names) {
     CHECK(to_string(MtiType::TwoPulse) == "two_pulse");
     CHECK(to_string(CfarType::OrderedStatistic) == "OS-CFAR");
+    CHECK(to_string(CfarType::GreatestOf) == "GO-CFAR");
+    CHECK(to_string(CfarType::SmallestOf) == "SO-CFAR");
     CHECK(to_string(Swerling::One) == "Swerling 1");
+}
+
+TEST(parses_go_and_so_cfar) {
+    CHECK(scenario_from_ini("[processing]\ncfar = go\n").processing.cfar == CfarType::GreatestOf);
+    CHECK(scenario_from_ini("[processing]\ncfar = so\n").processing.cfar == CfarType::SmallestOf);
+    CHECK(scenario_from_ini("[processing]\ncfar = GO\n").processing.cfar == CfarType::GreatestOf);
 }
 
 TEST_MAIN()
