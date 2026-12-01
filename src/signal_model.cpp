@@ -67,11 +67,11 @@ double single_sample_snr(const RadarParameters& radar, double range_m, double rc
 
 SignalModel::SignalModel(const Scenario& scenario)
     : scenario_(scenario),
-      chirp_(make_lfm_chirp(scenario.radar.bandwidth_hz, scenario.radar.pulse_width_s, scenario.radar.sample_rate_hz)),
-      clutter_plan_(next_power_of_two(scenario.radar.fast_time_samples() + chirp_.size() - 1)),
-      chirp_spectrum_(clutter_plan_.size(), Complex{0.0, 0.0}) {
-    std::copy(chirp_.begin(), chirp_.end(), chirp_spectrum_.begin());
-    clutter_plan_.execute(chirp_spectrum_, FftDirection::Forward);
+      pulse_(make_transmit_pulse(scenario.radar)),
+      clutter_plan_(next_power_of_two(scenario.radar.fast_time_samples() + pulse_.size() - 1)),
+      pulse_spectrum_(clutter_plan_.size(), Complex{0.0, 0.0}) {
+    std::copy(pulse_.begin(), pulse_.end(), pulse_spectrum_.begin());
+    clutter_plan_.execute(pulse_spectrum_, FftDirection::Forward);
     if (scenario.clutter.enabled) {
         // Exact Gaussian-spectrum clutter: colour white noise with the Cholesky factor of the
         // slow-time correlation matrix. A -80 dB diagonal load keeps the factorisation stable
@@ -141,7 +141,10 @@ ComplexMatrix SignalModel::generate(const std::vector<TargetEcho>& echoes, std::
             const auto last = static_cast<std::size_t>(std::ceil((delay + radar.pulse_width_s) * fs));
             for (std::size_t n = first; n < std::min(last, samples); ++n) {
                 const double t = static_cast<double>(n) / fs - delay;
-                row[n] += carrier * lfm_sample(t, radar.bandwidth_hz, radar.pulse_width_s);
+                const Complex baseband = radar.waveform == WaveformType::Barker
+                                             ? barker_sample(t, radar.barker_length, radar.pulse_width_s)
+                                             : lfm_sample(t, radar.bandwidth_hz, radar.pulse_width_s);
+                row[n] += carrier * baseband;
             }
         }
     }
@@ -164,8 +167,8 @@ void SignalModel::add_clutter(ComplexMatrix& cube, std::uint64_t stream) const {
     }
 
     // Reflectivity per range cell with the configured Doppler spectrum (see constructor).
-    // Each echo sample sums `chirp_.size()` reflectivity cells, so this gives the configured CNR per sample.
-    const double variance = db_to_linear(clutter.cnr_db) / static_cast<double>(chirp_.size());
+    // Each echo sample sums `pulse_.size()` reflectivity cells, so this gives the configured CNR per sample.
+    const double variance = db_to_linear(clutter.cnr_db) / static_cast<double>(pulse_.size());
     const std::size_t cells = last - first;
     ComplexMatrix reflectivity(cells, pulses);  // cell-major so each slow-time sequence is contiguous
 
@@ -192,7 +195,7 @@ void SignalModel::add_clutter(ComplexMatrix& cube, std::uint64_t stream) const {
         }
     }
 
-    // Echo = reflectivity convolved with the transmitted chirp, done per pulse in the frequency domain.
+    // Echo = reflectivity convolved with the transmitted pulse, done per pulse in the frequency domain.
     const std::size_t nfft = clutter_plan_.size();
     const auto pulse_count = static_cast<std::ptrdiff_t>(pulses);
 #pragma omp parallel
@@ -207,7 +210,7 @@ void SignalModel::add_clutter(ComplexMatrix& cube, std::uint64_t stream) const {
             }
             clutter_plan_.execute(buffer.data(), FftDirection::Forward);
             for (std::size_t k = 0; k < nfft; ++k) {
-                buffer[k] *= chirp_spectrum_[k];
+                buffer[k] *= pulse_spectrum_[k];
             }
             clutter_plan_.execute(buffer.data(), FftDirection::Inverse);
             Complex* row = cube.row(m);

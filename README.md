@@ -121,9 +121,10 @@ The format is INI. `;` and `#` start comments. Repeat `[target]` once per target
 | | `cpis` | `1` | Number of coherent processing intervals |
 | | `cpi_interval_s` | `0` | Revisit time between CPI starts. `0` means back-to-back CPIs |
 | | `noise` | `true` | Add thermal noise |
-| `[radar]` | `carrier_hz`, `bandwidth_hz` | `9.5e9`, `5e6` | Carrier and LFM sweep |
-| | `pulse_width_s`, `prf_hz`, `pulses` | `10e-6`, `10e3`, `64` | Waveform and CPI length |
-| | `sample_rate_hz` | `10e6` | Complex sampling rate (≥ bandwidth) |
+| `[radar]` | `carrier_hz`, `bandwidth_hz` | `9.5e9`, `5e6` | Carrier and LFM sweep `B` |
+| | `waveform`, `barker_length` | `lfm`, `13` | `lfm` or `barker`; Barker length is 2, 3, 4, 5, 7, 11 or 13 |
+| | `pulse_width_s`, `prf_hz`, `pulses` | `10e-6`, `10e3`, `64` | Pulse length, PRF and CPI length |
+| | `sample_rate_hz` | `10e6` | Complex sampling rate (LFM: at least `bandwidth_hz`; Barker: at least one sample per chip) |
 | | `peak_power_w`, `antenna_gain_db` | `2e3`, `32` | Radar equation terms |
 | | `noise_figure_db`, `system_loss_db` | `3`, `4` | Radar equation terms |
 | | `max_range_m` | `12000` | Processed range window (must fit in c/2PRF) |
@@ -148,7 +149,7 @@ The format is INI. `;` and `#` start comments. Repeat `[target]` once per target
 | | `range_m`, `velocity_mps` | mid-window, v_max/2 | Test target (snapped to bin centres) |
 | `[target]` | `range_m`, `velocity_mps`, `rcs_m2`, `swerling` | `0`, `0`, `1`, `0` | Velocity is positive when closing |
 
-Shipped scenarios: `default.ini` (X-band, clutter + MTI), `formation_os_cfar.ini` (CA vs OS masking), `monte_carlo.ini` (detection study) and `benchmark.ini` (S-band, 60 km, 128 pulses).
+Shipped scenarios: `default.ini` (X-band, clutter + MTI), `barker13.ini` (same scene with a Barker-13 phase code and a rectangular range window), `formation_os_cfar.ini` (CA vs OS masking), `monte_carlo.ini` (detection study) and `benchmark.ini` (S-band, 60 km, 128 pulses).
 
 ### Recipes
 
@@ -196,7 +197,7 @@ CA-CFAR confirms 1 track, because the lead sits in the wingman's reference windo
      v
  +-------------------+   targets: radar equation, Swerling 0/1, stop-and-hop motion
  | Signal model      |   thermal noise: CN(0, 1) per sample (all powers are SNRs)
- | pulses x samples  |   clutter: reflectivity (Cholesky-coloured, Gaussian spectrum) * chirp
+ | pulses x samples  |   clutter: reflectivity (Cholesky-coloured, Gaussian spectrum) * pulse
  +-------------------+
      |  rows = pulses (fast time contiguous)
      v
@@ -242,9 +243,17 @@ CA-CFAR confirms 1 track, because the lead sits in the wingman's reference windo
 
 $$P_r = \frac{P_t G^2 \lambda^2 \sigma}{(4\pi)^3 R^4 L}, \qquad \mathrm{SNR} = \frac{P_r}{k T_0 F f_s}$$
 
-**Resolution and ambiguities** ($N_p$ pulses per CPI):
+**Resolution and ambiguities** ($N_p$ pulses per CPI). For an LFM chirp, $B$ is `bandwidth_hz`. For a Barker code of length $N$ and pulse width $T$, $B = N/T$.
 
 $$\Delta R = \frac{c}{2B}, \qquad \Delta v = \frac{\lambda\,\mathrm{PRF}}{2 N_p}, \qquad R_{ua} = \frac{c}{2\,\mathrm{PRF}}, \qquad v_{ua} = \pm\frac{\lambda\,\mathrm{PRF}}{4}$$
+
+### Waveforms
+
+The transmit pulse is either a linear-FM chirp or a binary Barker code. Both are built by one function and reused as the matched-filter reference and as the pulse that clutter is convolved with.
+
+**LFM** (`waveform = lfm`, the default). The baseband pulse is $s(t) = \exp(j\pi k t^2)$ for $t$ in $[-T/2, T/2)$, with sweep rate $k = B/T$. `sample_rate_hz` must be at least $B$ (complex sampling). The time-bandwidth product is $BT$.
+
+**Barker** (`waveform = barker`, `barker_length` $N \in \{2, 3, 4, 5, 7, 11, 13\}$). The pulse is $N$ chips of equal length $\tau = T/N$ and amplitude $\pm 1$. The effective bandwidth is $N/T$, so the range resolution is $c\tau/2$ and the time-bandwidth product is $N$. Each chip must cover at least one sample (`sample_rate_hz` may be below `bandwidth_hz`; that limit applies to LFM only). The aperiodic autocorrelation sidelobes are at most $1/N$ in voltage ($20\log_{10}(1/N)$ dB, −22.3 dB for $N = 13$). A rectangular range window keeps that floor. `scenarios/barker13.ini` is the surveillance scene with a Barker-13 pulse.
 
 **Coherent gain** of a taper $w$ (pulse compression and Doppler alike). For the rectangular window it equals $N$ (the time-bandwidth product times oversampling, for compression):
 
@@ -324,16 +333,16 @@ The memory-bound stages (corner turn, MTI, CFAR) scale less well than the FFT st
 ctest --test-dir build --output-on-failure
 ```
 
-There are 12 dependency-free test executables with 73 cases in total and about 95% line coverage. Each checks an analytic expectation instead of a stored output:
+There are 12 dependency-free test executables with 77 cases in total and about 95% line coverage. Each checks an analytic expectation instead of a stored output:
 
 | Area | Checks |
 |---|---|
 | FFT | Matches the O(N²) DFT, inverse round trip, Parseval, single-tone bin |
 | Windows | Hamming −42.7 dB and rectangular −13.26 dB PSL, Taylor PSL within design, Hamming loss 1.34 dB |
-| Pulse compression | Peak at the true delay, gain = N samples, −3 dB width = 0.886·c/2B (±5%), PSLR −13.3 dB, unit noise power, two targets 2ΔR apart resolved |
+| Pulse compression | Peak at the true delay, gain = N samples, −3 dB width = 0.886·c/2B (±5%), PSLR −13.3 dB, Barker codes with \|sidelobe\| ≤ 1 and Barker-13 PSLR −22.3 dB with gain 13 at one sample per chip, unit noise power, two targets 2ΔR apart resolved |
 | Doppler / MTI | Tone lands in bin k, coherent gain, noise preserved, DC cancelled, \|H(f)\|² matches theory |
 | CFAR | α closed forms, empirical Pfa within ±15% of 10⁻³ on 1 M cells (CA and OS) and within a few standard errors of 10⁻² (GO and SO), Doppler wrap, OS and SO resist masking where CA fails, GO has fewer clutter-edge false alarms than CA |
-| Chain | Radar equation by hand, peak SNR = sample SNR + gains (±0.2 dB), Doppler sign, MTI clutter suppression > 30 dB, determinism across thread counts, tracks confirmed |
+| Chain | Radar equation by hand, peak SNR = sample SNR + gains (±0.2 dB), Doppler sign, MTI clutter suppression > 30 dB, Barker-13 scenario ranges, determinism across thread counts, tracks confirmed |
 | Statistics | Marcum Q vs independent series, textbook Pd = 0.9 SNRs (13.2 / 21.1 dB) |
 | Monte Carlo | Simulated Swerling 1 Pd within 0.08 of the CA-CFAR closed form |
 
@@ -367,7 +376,7 @@ CI runs GCC and Clang Release builds with `-Werror`, an ASan/UBSan job, a build 
 │   ├── fft.hpp                   # FftPlan (radix-2), naive DFT, fftshift
 │   ├── window.hpp                # rectangular / Hann / Hamming / Taylor
 │   ├── config.hpp                # Scenario structs, INI parser, validation
-│   ├── waveform.hpp              # LFM chirp
+│   ├── waveform.hpp              # LFM chirp and Barker codes
 │   ├── signal_model.hpp          # radar equation, targets, noise, clutter
 │   ├── pulse_compression.hpp     # FFT matched filter
 │   ├── mti.hpp                   # 2/3-pulse cancellers
@@ -383,7 +392,7 @@ CI runs GCC and Clang Release builds with `-Werror`, an ASan/UBSan job, a build 
 │   └── viewer_template.hpp       # embedded HTML/JS canvas viewer
 ├── src/                          # implementations of the headers above
 ├── tests/                        # 12 CTest executables + minimal test harness
-├── scenarios/                    # default, formation_os_cfar, monte_carlo, benchmark
+├── scenarios/                    # default, barker13, formation_os_cfar, monte_carlo, benchmark
 ├── docs/                         # demo.gif, demo.tape (vhs), range_doppler.png, Pages index
 ├── .github/workflows/            # ci, codeql, pages (docs + coverage), release
 ├── CMakeLists.txt  Doxyfile  .clang-tidy  .cppcheck-suppressions
@@ -395,7 +404,8 @@ CI runs GCC and Clang Release builds with `-Werror`, an ASan/UBSan job, a build 
 - [x] LFM pulse compression, MTI, Doppler FFT, CA/OS-CFAR, clustering, tracking
 - [x] Monte Carlo Pd/Pfa with closed-form references
 - [x] HTML viewer, static release binaries, API docs and coverage on Pages
-- [ ] Phase-coded waveforms (Barker, P4) and ambiguity-function plots
+- [x] Barker phase codes
+- [ ] P4 codes and ambiguity-function plots
 - [ ] Staggered PRF and range/Doppler ambiguity resolution
 - [x] GO/SO-CFAR
 - [ ] Clutter-map CFAR

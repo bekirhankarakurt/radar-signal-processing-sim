@@ -5,6 +5,9 @@
 #include "test_helpers.hpp"
 #include "test_framework.hpp"
 
+#include <filesystem>
+#include <vector>
+
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -48,6 +51,31 @@ TEST(targets_appear_at_their_range_and_velocity) {
     for (std::size_t i = 0; i < std::min<std::size_t>(r.detections.size(), 2); ++i) {
         CHECK_NEAR(r.detections[i].range_m, s.targets[i].range_m, range_tol);
         CHECK_NEAR(r.detections[i].velocity_mps, s.targets[i].velocity_mps, vel_tol);
+    }
+}
+
+TEST(barker13_scenario_detects_targets_at_their_ranges) {
+    const Scenario s = load_scenario(std::filesystem::path(RADAR_SOURCE_DIR) / "scenarios" / "barker13.ini");
+    CHECK(s.radar.waveform == WaveformType::Barker);
+    CHECK(s.radar.barker_length == 13);
+    CHECK(s.processing.range_window.type == WindowType::Rectangular);
+    const SignalModel model(s);
+    const ProcessingChain chain(s);
+    const double range_tol = s.radar.range_resolution_m();
+    std::vector<int> hits(s.targets.size(), 0);
+    for (std::size_t cpi = 0; cpi < s.cpis; ++cpi) {
+        const CpiResult result = chain.process(model.generate(cpi), cpi, nullptr);
+        for (std::size_t i = 0; i < s.targets.size(); ++i) {
+            const double range = s.targets[i].range_m - s.targets[i].velocity_mps * s.cpi_start_s(cpi);
+            for (const auto& detection : result.detections) {
+                if (std::abs(detection.range_m - range) <= range_tol) {
+                    ++hits[i];
+                }
+            }
+        }
+    }
+    for (const int hit : hits) {
+        CHECK(hit >= 1);
     }
 }
 

@@ -223,7 +223,8 @@ void write_html_viewer(const std::filesystem::path& path, const Scenario& scenar
     data << "{\"name\":\"" << json_escape(scenario.name) << "\",\"rangeBins\":" << rows
          << ",\"dopplerBins\":" << cols << ",\"rangeBinM\":" << result.axes.range_bin_m * static_cast<double>(pool)
          << ",\"velocityBinMps\":" << result.axes.velocity_bin_mps << ",\"dbMin\":" << bottom << ",\"dbMax\":" << top
-         << ",\"params\":{\"carrierGHz\":" << r.carrier_hz / 1e9 << ",\"bandwidthMHz\":" << r.bandwidth_hz / 1e6
+         << ",\"params\":{\"carrierGHz\":" << r.carrier_hz / 1e9 << ",\"bandwidthMHz\":"
+         << r.effective_bandwidth_hz() / 1e6
          << ",\"pulseWidthUs\":" << r.pulse_width_s * 1e6 << ",\"prfKHz\":" << r.prf_hz / 1e3
          << ",\"pulses\":" << r.pulses << ",\"rangeResM\":" << r.range_resolution_m()
          << ",\"vmaxMps\":" << r.max_unambiguous_velocity_mps() << ",\"cfar\":\""

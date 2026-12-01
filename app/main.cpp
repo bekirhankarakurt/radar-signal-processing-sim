@@ -180,8 +180,16 @@ int threads_in_use() {
 
 void print_info(const radar::Scenario& s, std::ostream& os) {
     const auto& r = s.radar;
+    const double time_bandwidth = r.waveform == radar::WaveformType::Barker
+                                      ? static_cast<double>(r.barker_length)
+                                      : r.effective_bandwidth_hz() * r.pulse_width_s;
     os << std::fixed << std::setprecision(2);
     os << "Scenario: " << s.name << "\n"
+       << "  waveform              " << radar::to_string(r.waveform);
+    if (r.waveform == radar::WaveformType::Barker) {
+        os << " " << r.barker_length;
+    }
+    os << "\n"
        << "  wavelength            " << r.wavelength() * 100.0 << " cm\n"
        << "  range resolution      " << r.range_resolution_m() << " m (bin " << r.range_bin_m() << " m)\n"
        << "  unambiguous range     " << r.unambiguous_range_m() / 1e3 << " km (processed to "
@@ -189,7 +197,7 @@ void print_info(const radar::Scenario& s, std::ostream& os) {
        << "  unambiguous velocity  +/-" << r.max_unambiguous_velocity_mps() << " m/s\n"
        << "  velocity resolution   " << r.wavelength() * r.prf_hz / (2.0 * static_cast<double>(r.pulses))
        << " m/s\n"
-       << "  time-bandwidth        " << r.bandwidth_hz * r.pulse_width_s << "\n"
+       << "  time-bandwidth        " << time_bandwidth << "\n"
        << "  CPI duration          " << static_cast<double>(r.pulses) * r.pri() * 1e3 << " ms\n"
        << "  data cube             " << r.pulses << " pulses x " << r.fast_time_samples() << " samples\n";
     os << "\n  " << std::left << std::setw(8) << "target" << std::right << std::setw(10) << "range m" << std::setw(10)

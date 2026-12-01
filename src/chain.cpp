@@ -39,9 +39,8 @@ private:
 
 ProcessingChain::ProcessingChain(const Scenario& scenario)
     : scenario_(scenario),
-      compressor_(make_lfm_chirp(scenario.radar.bandwidth_hz, scenario.radar.pulse_width_s,
-                                 scenario.radar.sample_rate_hz),
-                  scenario.processing.range_window, scenario.radar.fast_time_samples(), scenario.radar.range_bins()),
+      compressor_(make_transmit_pulse(scenario.radar), scenario.processing.range_window,
+                  scenario.radar.fast_time_samples(), scenario.radar.range_bins()),
       doppler_(scenario.radar.pulses - mti_order(scenario.processing.mti), doppler_fft_size(scenario),
                scenario.processing.doppler_window),
       cfar_(scenario.processing.cfar, cfar_window(scenario.processing), scenario.processing.cfar_pfa,

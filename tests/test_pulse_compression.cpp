@@ -3,7 +3,10 @@
 #include "radar/waveform.hpp"
 #include "test_framework.hpp"
 
+#include <cmath>
+#include <cstdlib>
 #include <random>
+#include <vector>
 
 using namespace radar;
 
@@ -133,6 +136,68 @@ TEST(two_targets_two_resolution_cells_apart_are_resolved) {
     }
     const RealVector p = power_profile(pc.compress(cube));
     CHECK(p[608] < 0.5 * std::min(p[600], p[616]));
+}
+
+TEST(barker_codes_have_ideal_aperiodic_sidelobes) {
+    for (const std::size_t length : {std::size_t{2}, std::size_t{3}, std::size_t{4}, std::size_t{5}, std::size_t{7},
+                                     std::size_t{11}, std::size_t{13}}) {
+        const std::vector<int> code = barker_code(length);
+        CHECK(code.size() == length);
+        int peak = 0;
+        for (const int chip : code) {
+            CHECK(chip == 1 || chip == -1);
+            peak += chip * chip;
+        }
+        CHECK(peak == static_cast<int>(length));
+        for (std::size_t lag = 1; lag < length; ++lag) {
+            int sidelobe = 0;
+            for (std::size_t i = 0; i + lag < length; ++i) {
+                sidelobe += code[i] * code[i + lag];
+            }
+            CHECK(std::abs(sidelobe) <= 1);
+        }
+    }
+    CHECK_THROWS(barker_code(0));
+    CHECK_THROWS(barker_code(1));
+    CHECK_THROWS(barker_code(6));
+    CHECK_THROWS(barker_code(8));
+    CHECK_THROWS(barker_code(9));
+    CHECK_THROWS(barker_code(10));
+    CHECK_THROWS(barker_code(12));
+    CHECK_THROWS(barker_code(14));
+    CHECK_THROWS(make_barker_pulse(13, 0.0, 1e6));
+    CHECK_THROWS(make_barker_pulse(9, 13e-6, 1e6));
+}
+
+TEST(barker13_compression_gain_and_sidelobes) {
+    constexpr std::size_t kLength = 13;
+    constexpr double kPulseWidth = 13e-6;
+    constexpr double kSampleRate = 1e6;  // one sample per chip
+    const std::vector<int> code = barker_code(kLength);
+    const ComplexVector pulse = make_barker_pulse(kLength, kPulseWidth, kSampleRate);
+    CHECK(pulse.size() == kLength);
+    for (std::size_t n = 0; n < kLength; ++n) {
+        CHECK_NEAR(pulse[n].real(), static_cast<double>(code[n]), 0.0);
+        CHECK_NEAR(pulse[n].imag(), 0.0, 0.0);
+    }
+    CHECK(power(barker_sample(-1e-9, kLength, kPulseWidth)) == 0.0);
+    CHECK(power(barker_sample(kPulseWidth, kLength, kPulseWidth)) == 0.0);
+
+    constexpr std::size_t kSamples = 256;
+    constexpr std::size_t kDelay = 40;
+    const PulseCompressor pc(pulse, {}, kSamples, kSamples - pulse.size());
+    ComplexMatrix cube(1, kSamples);
+    for (std::size_t n = 0; n < kSamples; ++n) {
+        const double t = (static_cast<double>(n) - static_cast<double>(kDelay)) / kSampleRate;
+        cube(0, n) = barker_sample(t, kLength, kPulseWidth);
+    }
+    const RealVector profile = power_profile(pc.compress(cube));
+    const auto peak = static_cast<std::size_t>(std::max_element(profile.begin(), profile.end()) - profile.begin());
+    CHECK(peak == kDelay);
+    const double gain_db = 10.0 * std::log10(static_cast<double>(kLength));
+    CHECK_NEAR(linear_to_db(profile[peak]), gain_db, 0.1);
+    CHECK_NEAR(linear_to_db(pc.snr_gain()), gain_db, 0.1);
+    CHECK_NEAR(peak_sidelobe_db(profile, peak), 20.0 * std::log10(1.0 / static_cast<double>(kLength)), 0.5);
 }
 
 TEST(rejects_mismatched_input) {

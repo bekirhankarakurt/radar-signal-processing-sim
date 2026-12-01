@@ -64,6 +64,8 @@ TEST(parses_all_sections_and_repeated_targets) {
 
 TEST(derived_radar_quantities) {
     const Scenario s = scenario_from_ini(kScenario);
+    CHECK(s.radar.waveform == WaveformType::Lfm);
+    CHECK_NEAR(s.radar.effective_bandwidth_hz(), s.radar.bandwidth_hz, 0.0);
     CHECK_NEAR(s.radar.wavelength(), 0.0299792458, 1e-12);
     CHECK_NEAR(s.radar.range_resolution_m(), 74.948, 1e-3);
     CHECK_NEAR(s.radar.unambiguous_range_m(), 29979.2458, 1e-3);
@@ -117,6 +119,8 @@ TEST(shipped_scenarios_load) {
 }
 
 TEST(enum_names) {
+    CHECK(to_string(WaveformType::Lfm) == "lfm");
+    CHECK(to_string(WaveformType::Barker) == "barker");
     CHECK(to_string(MtiType::TwoPulse) == "two_pulse");
     CHECK(to_string(CfarType::OrderedStatistic) == "OS-CFAR");
     CHECK(to_string(CfarType::GreatestOf) == "GO-CFAR");
@@ -128,6 +132,33 @@ TEST(parses_go_and_so_cfar) {
     CHECK(scenario_from_ini("[processing]\ncfar = go\n").processing.cfar == CfarType::GreatestOf);
     CHECK(scenario_from_ini("[processing]\ncfar = so\n").processing.cfar == CfarType::SmallestOf);
     CHECK(scenario_from_ini("[processing]\ncfar = GO\n").processing.cfar == CfarType::GreatestOf);
+}
+
+TEST(barker_waveform_configuration) {
+    const Scenario s = scenario_from_ini(R"(
+[radar]
+waveform = Barker
+barker_length = 7
+pulse_width_s = 14e-6
+sample_rate_hz = 1e6
+bandwidth_hz = 8e6
+max_range_m = 5000
+prf_hz = 5e3
+)");
+    CHECK(s.radar.waveform == WaveformType::Barker);
+    CHECK(s.radar.barker_length == 7);
+    CHECK(s.radar.sample_rate_hz < s.radar.bandwidth_hz);  // the LFM sampling rule does not apply
+    const double chip = s.radar.pulse_width_s / static_cast<double>(s.radar.barker_length);
+    CHECK_NEAR(s.radar.effective_bandwidth_hz(), 1.0 / chip, 1e-6);
+    CHECK_NEAR(s.radar.range_resolution_m(), kSpeedOfLight * chip / 2.0, 1e-6);
+    CHECK(scenario_from_ini("[radar]\nwaveform = LFM\n").radar.waveform == WaveformType::Lfm);
+    CHECK_THROWS(scenario_from_ini("[radar]\nwaveform = p4\n"));
+    CHECK_THROWS(scenario_from_ini("[radar]\nwaveform = barker\nbarker_length = 6\n"));
+    CHECK_THROWS(scenario_from_ini("[radar]\nwaveform = barker\nbarker_length = 12\n"));
+    CHECK_THROWS(scenario_from_ini("[radar]\nwaveform = barker\nbarker_length = 1\n"));
+    // 10 samples across 13 chips: each chip is shorter than one sample.
+    CHECK_THROWS(scenario_from_ini(
+        "[radar]\nwaveform = barker\nbarker_length = 13\npulse_width_s = 10e-6\nsample_rate_hz = 1e6\n"));
 }
 
 TEST_MAIN()

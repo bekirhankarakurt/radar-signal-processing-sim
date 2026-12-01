@@ -1,6 +1,6 @@
 # radar-signal-processing-sim API {#mainpage}
 
-C++17 pulse-Doppler radar simulator: scenario model, LFM pulse compression, MTI,
+C++17 pulse-Doppler radar simulator: scenario model, LFM and Barker pulse compression, MTI,
 Doppler processing, 2-D CA/GO/SO/OS-CFAR, clustering, tracking and Monte Carlo
 detection analysis. No third-party dependencies.
 
@@ -10,7 +10,7 @@ detection analysis. No third-party dependencies.
 |---|---|
 | Scenario file | radar::load_scenario(), radar::Scenario |
 | Raw data cube | radar::SignalModel (targets, thermal noise, Gaussian-spectrum clutter) |
-| Pulse compression | radar::PulseCompressor (FFT matched filter, Hamming/Taylor taper) |
+| Pulse compression | radar::PulseCompressor (FFT matched filter for LFM or Barker, Hamming/Taylor taper) |
 | Corner turn | radar::transpose() |
 | MTI | radar::apply_mti() |
 | Doppler | radar::DopplerProcessor |

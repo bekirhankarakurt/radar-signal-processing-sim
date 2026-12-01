@@ -1,6 +1,7 @@
 #include "radar/config.hpp"
 
 #include "radar/complex_math.hpp"
+#include "radar/waveform.hpp"
 
 #include <array>
 #include <cctype>
@@ -27,7 +28,16 @@ std::size_t RadarParameters::fast_time_samples() const noexcept { return range_b
 
 double RadarParameters::range_bin_m() const noexcept { return kSpeedOfLight / (2.0 * sample_rate_hz); }
 
-double RadarParameters::range_resolution_m() const noexcept { return kSpeedOfLight / (2.0 * bandwidth_hz); }
+double RadarParameters::effective_bandwidth_hz() const noexcept {
+    if (waveform == WaveformType::Barker) {
+        return static_cast<double>(barker_length) / pulse_width_s;
+    }
+    return bandwidth_hz;
+}
+
+double RadarParameters::range_resolution_m() const noexcept {
+    return kSpeedOfLight / (2.0 * effective_bandwidth_hz());
+}
 
 double RadarParameters::unambiguous_range_m() const noexcept { return kSpeedOfLight / (2.0 * prf_hz); }
 
@@ -189,6 +199,8 @@ private:
     std::set<std::string, std::less<>> used_;
 };
 
+constexpr std::array<std::pair<const char*, WaveformType>, 2> kWaveformNames{
+    {{"lfm", WaveformType::Lfm}, {"barker", WaveformType::Barker}}};
 constexpr std::array<std::pair<const char*, Swerling>, 2> kSwerlingNames{
     {{"0", Swerling::Zero}, {"1", Swerling::One}}};
 constexpr std::array<std::pair<const char*, MtiType>, 3> kMtiNames{
@@ -261,7 +273,9 @@ Scenario scenario_from_ini(std::string_view text) {
         } else if (section.name == "radar") {
             auto& p = s.radar;
             r.read("carrier_hz", p.carrier_hz);
+            r.read_enum("waveform", p.waveform, kWaveformNames);
             r.read("bandwidth_hz", p.bandwidth_hz);
+            r.read("barker_length", p.barker_length);
             r.read("pulse_width_s", p.pulse_width_s);
             r.read("prf_hz", p.prf_hz);
             r.read("pulses", p.pulses);
@@ -350,8 +364,20 @@ void Scenario::validate() const {
     const auto& r = radar;
     require(r.carrier_hz > 0.0, "radar.carrier_hz must be positive");
     require(r.bandwidth_hz > 0.0, "radar.bandwidth_hz must be positive");
-    require(r.sample_rate_hz >= r.bandwidth_hz, "radar.sample_rate_hz must be >= bandwidth_hz (complex sampling)");
     require(r.pulse_width_s > 0.0 && r.pulse_samples() >= 2, "radar.pulse_width_s must span at least 2 samples");
+    switch (r.waveform) {
+        case WaveformType::Lfm:
+            require(r.sample_rate_hz >= r.bandwidth_hz,
+                    "radar.sample_rate_hz must be >= bandwidth_hz (complex sampling)");
+            break;
+        case WaveformType::Barker:
+            require(is_barker_length(r.barker_length),
+                    "radar.barker_length must be 2, 3, 4, 5, 7, 11 or 13");
+            // sample_rate * pulse_width / length >= 1, with a sliver of tolerance for rounding.
+            require(r.sample_rate_hz * r.pulse_width_s + 1e-6 >= static_cast<double>(r.barker_length),
+                    "radar Barker chip must span at least one sample");
+            break;
+    }
     require(r.prf_hz > 0.0, "radar.prf_hz must be positive");
     require(r.pulse_width_s < r.pri(), "radar.pulse_width_s must be shorter than the PRI");
     require(r.pulses >= 4 && r.pulses <= 65536, "radar.pulses must be in [4, 65536]");
@@ -403,6 +429,16 @@ double Scenario::cpi_duration_s() const noexcept { return static_cast<double>(ra
 double Scenario::cpi_start_s(std::size_t cpi) const noexcept {
     const double interval = cpi_interval_s > 0.0 ? cpi_interval_s : cpi_duration_s();
     return static_cast<double>(cpi) * interval;
+}
+
+std::string_view to_string(WaveformType type) noexcept {
+    switch (type) {
+        case WaveformType::Lfm:
+            return "lfm";
+        case WaveformType::Barker:
+            return "barker";
+    }
+    return "unknown";
 }
 
 std::string_view to_string(MtiType type) noexcept {

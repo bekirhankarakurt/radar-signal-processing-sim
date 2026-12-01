@@ -44,9 +44,9 @@ private:
     void add_clutter(ComplexMatrix& cube, std::uint64_t stream) const;
 
     const Scenario& scenario_;
-    ComplexVector chirp_;
-    FftPlan clutter_plan_;            // linear convolution of clutter reflectivity with the chirp
-    ComplexVector chirp_spectrum_;
+    ComplexVector pulse_;
+    FftPlan clutter_plan_;  // linear convolution of clutter reflectivity with the transmitted pulse
+    ComplexVector pulse_spectrum_;
     RealMatrix clutter_coloring_;     // Cholesky factor of the slow-time clutter correlation matrix
 };
 
