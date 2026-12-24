@@ -3,6 +3,7 @@ set(RADAR_TESTS
     test_window
     test_config
     test_pulse_compression
+    test_ambiguity
     test_doppler
     test_cfar
     test_clustering

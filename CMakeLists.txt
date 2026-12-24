@@ -41,6 +41,7 @@ if(RADAR_ENABLE_COVERAGE)
 endif()
 
 add_library(radar_core
+    src/ambiguity.cpp
     src/cfar.cpp
     src/chain.cpp
     src/clustering.cpp

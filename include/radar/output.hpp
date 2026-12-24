@@ -1,5 +1,6 @@
 #pragma once
 
+#include "radar/ambiguity.hpp"
 #include "radar/chain.hpp"
 #include "radar/monte_carlo.hpp"
 #include "radar/timing.hpp"
@@ -23,6 +24,10 @@ void write_detections_csv(const std::filesystem::path& path, const std::vector<D
 void write_tracks_csv(const std::filesystem::path& path, const std::vector<Track>& tracks);
 void write_timing_csv(const std::filesystem::path& path, const StageTimer& timer, std::size_t cpis);
 void write_pd_csv(const std::filesystem::path& path, const MonteCarloResult& result);
+
+/// Ambiguity surface in dB: one row per delay in seconds, one column per Doppler shift in Hz.
+/// Values are clamped at -100 dB.
+void write_ambiguity_csv(const std::filesystem::path& path, const AmbiguitySurface& surface);
 
 /// Self-contained HTML page (no external resources) with a canvas range-Doppler viewer,
 /// a CPI slider, hover read-out, detection overlay and the confirmed track table.
