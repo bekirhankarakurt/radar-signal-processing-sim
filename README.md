@@ -16,7 +16,7 @@
 
 ## Why / what
 
-- **End-to-end chain.** Simulates the raw I/Q data cube, then runs LFM pulse compression, the corner turn, the MTI canceller, the Doppler FFT, 2-D CA-, GO-, SO- or OS-CFAR, clustering and a track-before-display tracker.
+- **End-to-end chain.** Simulates the raw I/Q data cube, then runs LFM pulse compression, the corner turn, the MTI canceller, the Doppler FFT, 2-D CA-, GO-, SO- or OS-CFAR (or a clutter map over CPIs), clustering and a track-before-display tracker.
 - **Physics, not just pictures.** Target amplitudes come from the radar range equation and thermal noise from kT₀BF. Swerling 0/1 fluctuation and Gaussian-spectrum ground clutter are included.
 - **Verified against theory.** The tests check range resolution, matched-filter gain, sidelobe levels, the Doppler bin, CFAR Pfa and Pd against closed-form results. The Monte Carlo mode measures Pd vs SNR through the whole chain.
 - **Built for speed.** Uses its own radix-2 FFT, contiguous row-major data cubes, a tiled corner turn, an O(1)-per-cell CA-CFAR on a summed-area table and optional OpenMP. Results stay identical whatever the thread count, and every stage reports its own timing.
@@ -104,7 +104,7 @@ radar_sim --help | --version
 
 -o, --output <dir>   output directory (default: out)
 --cpis <n> / --seed <n> / --trials <n>         override scenario values
---cfar <ca|os|go|so>  --mti <none|two_pulse|three_pulse>  --swerling <0|1>
+--cfar <ca|os|go|so|cmap>  --mti <none|two_pulse|three_pulse>  --swerling <0|1>
 --max-doppler <Hz>   ambiguity: Doppler span +/-Hz (default: waveform bandwidth, at most half the sample rate)
 --doppler-bins <n>   ambiguity: odd number of Doppler columns (default: 201)
 --threads <n>        OpenMP thread count (default: all cores)
@@ -134,10 +134,12 @@ The format is INI. `;` and `#` start comments. Repeat `[target]` once per target
 | | `max_range_m` | `12000` | Processed range window (must fit in c/2PRF) |
 | `[processing]` | `range_window`, `doppler_window` | `taylor`, `hamming` | `none`, `hann`, `hamming` or `taylor` (+ `_taylor_nbar`, `_taylor_sll_db`) |
 | | `mti` | `none` | `none`, `two_pulse` or `three_pulse` |
-| | `cfar`, `cfar_pfa` | `ca`, `1e-6` | Detector (`ca`, `os`, `go` or `so`) and design false-alarm probability |
+| | `cfar`, `cfar_pfa` | `ca`, `1e-6` | Detector (`ca`, `os`, `go`, `so` or `cmap`) and design false-alarm probability |
 | | `guard_range`, `guard_doppler` | `2`, `1` | Guard cells (half-width) |
 | | `train_range`, `train_doppler` | `8`, `4` | Training cells (half-width) |
 | | `os_rank` | `0.75` | OS-CFAR order statistic k/N |
+| | `clutter_map_gain` | `0.05` | Clutter-map weight of the newest CPI, in (0, 1] |
+| | `clutter_map_warmup` | `10` | CPIs averaged before the clutter map tests any cell (with `cmap`: less than `cpis`) |
 | | `doppler_fft` | auto | Doppler FFT length (power of two, ≥ pulses) |
 | | `clutter_notch_mps` | `0` | Discard hits with \|v\| below this |
 | `[clutter]` | `enabled`, `cnr_db` | `false`, `30` | Ground clutter and its clutter-to-noise ratio per raw sample |
@@ -199,6 +201,12 @@ CA-CFAR confirms 1 track, because the lead sits in the wingman's reference windo
 ./build/radar_sim ambiguity scenarios/p4.ini --max-doppler 500000 -o out/p4
 ```
 
+**7. Clutter map instead of MTI.** Learns the stationary clutter during the first 10 CPIs, then tests the other 10:
+
+```bash
+./build/radar_sim run scenarios/default.ini -q --mti none --cfar cmap --cpis 20 -o out/cmap
+```
+
 ## Signal-processing chain
 
 ```text
@@ -233,6 +241,7 @@ CA-CFAR confirms 1 track, because the lead sits in the wingman's reference windo
      v
  +-------------------+   CA/GO/SO: summed-area table, O(1)/cell   OS: k-th order statistic
  | 2-D CFAR          |   Doppler axis circular, optional zero-velocity notch
+ |                   |   or clutter map: per-cell average over CPIs
  +-------------------+
      |
      v
@@ -291,6 +300,18 @@ $$\text{OS:}\quad x_0 > \alpha\, x_{(k)}, \qquad P_{fa} = \prod_{i=0}^{k-1} \fra
 
 **GO-CFAR and SO-CFAR** split the same $N$ cells into a leading half and a lagging half of $M = N/2$ along range (the Doppler axis stays circular). The statistic $Z$ is the greater half-mean (GO) or the smaller one (SO), and the test is $x_0 > \alpha Z$. The scale factor is the Gandhi and Kassam (1988) solution, with $T = \alpha/M$ the multiplier on a half-window sum. A Swerling 1 target reuses that false-alarm formula with $T$ replaced by $T/(1+\mathrm{SNR})$. GO holds the false-alarm rate down where the background power steps in range; SO keeps a second, weaker target visible when a stronger one occupies the other half. Both half-means are biased (GO high, SO low); the map still displays the statistic the threshold used.
 
+**Clutter-map CFAR** (`cfar = cmap`) compares each cell with its own past instead of its neighbours. The first $W$ CPIs (`clutter_map_warmup`) are averaged with equal weight and test no cell. From then on CPI $n$ is tested against the background $Z_{n-1}$ and folded in afterwards with gain $w$ (`clutter_map_gain`):
+
+$$x_n > \alpha_m Z_{n-1}, \qquad Z_n = (1-w)\,Z_{n-1} + w\,x_n$$
+
+After $m$ updates the background is a weighted mean of independent exponential samples, and the false-alarm probability is the product of their moment generating functions:
+
+$$P_{fa} = \left(1 + \frac{\alpha_m (1-w)^m}{W}\right)^{-W} \prod_{j=0}^{m-1} \frac{1}{1 + \alpha_m w (1-w)^j}$$
+
+The program solves this for $\alpha_m$ at every CPI, so the design value also holds just after the warm-up. For $m = 0$ it is the CA-CFAR factor with $N = W$; for $m \to \infty$ it is the steady-state result of Nitzberg (1986). The formula assumes that the power in a cell is exponentially distributed, has a mean that is constant in time (it may differ from cell to cell) and is independent from CPI to CPI. The simulator draws noise and clutter independently for each CPI, so correlated or drifting real clutter is not modelled. All range cells are tested, including the edges, and the guard and training settings are not used.
+
+The update includes every cell, detected or not. A target that stays in one cell therefore raises its own background and masks itself: a strong echo is lost after roughly $1/(\alpha w)$ CPIs, and one present during the warm-up is not detected while it stays. Use the clutter map for targets that cross cells between CPIs, and lower `clutter_map_gain` to keep slow ones visible for longer. `montecarlo` rejects `cmap` because its trials are independent single CPIs.
+
 **Swerling 1 detection** (used as the reference in the Pd table):
 
 $$P_d^{\text{ideal}} = P_{fa}^{1/(1+\mathrm{SNR})}, \qquad P_d^{\text{CA}} = \left(1 + \frac{\alpha}{N(1+\mathrm{SNR})}\right)^{-N}$$
@@ -307,6 +328,7 @@ For Swerling 0 the reference is $P_d = Q_1\!\left(\sqrt{2\,\mathrm{SNR}}, \sqrt{
 | Exact Gaussian clutter spectrum (Cholesky colouring) | An AR(1) model has a Lorentzian spectrum whose tails leak clutter into every Doppler bin | O(N_p²) per clutter cell, done once per CPI |
 | CA/GO/SO-CFAR on a summed-area table | O(1) per cell whatever the window size. GO resists clutter edges; SO resists a second target in the other half | GO's noise estimate is biased high and SO's is biased low. Precision depends on the double-precision running sums |
 | OS-CFAR with `nth_element` | Robust against interfering targets and clutter edges | O(N) per cell: 1.2 s per CPI on the benchmark map (N = 652) vs 7 ms for CA |
+| Clutter map with an uncensored update | Unaffected by clutter edges in range; the threshold follows slow background changes | Needs a warm-up and masks targets that stay in one cell |
 | Tapered windows | −35 to −43 dB sidelobes keep strong targets from masking weak ones | Wider main lobes and 1–1.5 dB SNR loss. They also correlate the reference cells, so measured Pfa is about 2x the design value (it matches when both windows are rectangular) |
 | Deterministic per-pulse RNG streams (xoshiro256**) | Bit-identical results for any OpenMP thread count | One seed derivation per pulse, clutter cell and trial |
 | Track-before-display (M-of-N) | Isolated false alarms never reach the display | Tracks are confirmed 2–3 CPIs after first detection |
@@ -357,7 +379,7 @@ The memory-bound stages (corner turn, MTI, CFAR) scale less well than the FFT st
 ctest --test-dir build --output-on-failure
 ```
 
-There are 13 dependency-free test executables with 94 cases in total and about 95% line coverage. Each checks an analytic expectation instead of a stored output:
+There are 14 dependency-free test executables with 105 cases in total and about 95% line coverage. Each checks an analytic expectation instead of a stored output:
 
 | Area | Checks |
 |---|---|
@@ -367,6 +389,7 @@ There are 13 dependency-free test executables with 94 cases in total and about 9
 | Ambiguity function | Unit peak at the origin, point symmetry, constant volume, zero-delay cut, LFM ridge at f = −kτ, whole P4 surface against its closed form, P4 peak sidelobe ≈ 0.48√N |
 | Doppler / MTI | Tone lands in bin k, coherent gain, noise preserved, DC cancelled, \|H(f)\|² matches theory |
 | CFAR | α closed forms, empirical Pfa within ±15% of 10⁻³ on 1 M cells (CA and OS) and within a few standard errors of 10⁻² (GO and SO), Doppler wrap, OS and SO resist masking where CA fails, GO has fewer clutter-edge false alarms than CA |
+| Clutter map | α inverts the explicit product and reduces to CA-CFAR, empirical Pfa within 5 standard errors of 10⁻² after the warm-up, in the transient and in the steady state, detection beside a 30 dB clutter edge where CA fails, self-masking of a stationary target, warm-up without detections |
 | Chain | Radar equation by hand, peak SNR = sample SNR + gains (±0.2 dB), Doppler sign, MTI clutter suppression > 30 dB, Barker-13 and P4 scenario ranges, determinism across thread counts, tracks confirmed |
 | Statistics | Marcum Q vs independent series, textbook Pd = 0.9 SNRs (13.2 / 21.1 dB) |
 | Monte Carlo | Simulated Swerling 1 Pd within 0.08 of the CA-CFAR closed form |
@@ -408,6 +431,7 @@ CI runs GCC and Clang Release builds with `-Werror`, an ASan/UBSan job, a build 
 │   ├── mti.hpp                   # 2/3-pulse cancellers
 │   ├── doppler.hpp               # slow-time FFT, range-Doppler axes
 │   ├── cfar.hpp                  # CA / GO / SO / OS 2-D CFAR
+│   ├── clutter_map.hpp           # clutter-map CFAR over CPIs
 │   ├── clustering.hpp            # connected components + centroid
 │   ├── tracker.hpp               # M-of-N track-before-display
 │   ├── chain.hpp                 # ProcessingChain, run_simulation
@@ -417,7 +441,7 @@ CI runs GCC and Clang Release builds with `-Werror`, an ASan/UBSan job, a build 
 │   ├── output.hpp                # PPM, CSV, HTML viewer, console tables
 │   └── viewer_template.hpp       # embedded HTML/JS canvas viewer
 ├── src/                          # implementations of the headers above
-├── tests/                        # 13 CTest executables + minimal test harness
+├── tests/                        # 14 CTest executables + minimal test harness
 ├── scenarios/                    # default, barker13, p4, formation_os_cfar, monte_carlo, benchmark
 ├── docs/                         # demo.gif, demo.tape (vhs), range_doppler.png, Pages index
 ├── .github/workflows/            # ci, codeql, pages (docs + coverage), release
@@ -435,7 +459,7 @@ CI runs GCC and Clang Release builds with `-Werror`, an ASan/UBSan job, a build 
 - [ ] Ambiguity-function plots in an HTML viewer
 - [ ] Staggered PRF and range/Doppler ambiguity resolution
 - [x] GO/SO-CFAR
-- [ ] Clutter-map CFAR
+- [x] Clutter-map CFAR
 - [ ] Sidelobe blanking of strong-target range/Doppler sidelobes
 - [ ] Kalman-filter tracker with IMM and track-quality metrics
 - [ ] Single-precision / SIMD FFT path

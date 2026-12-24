@@ -13,6 +13,12 @@ project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - P4 polyphase pulses of any length from 2 chips, selected with `waveform = p4` and `p4_length`, and the `scenarios/p4.ini` scene.
 - `radar_sim ambiguity` command and `ambiguity_function()`: normalised delay x Doppler ambiguity surface of the transmit pulse, exported as `ambiguity.csv`.
 
+- Clutter-map CFAR, selected with `cfar = cmap`: each range-Doppler cell is compared with its own exponential average over earlier CPIs. `clutter_map_gain` and `clutter_map_warmup` set the averaging and the warm-up phase, and the threshold factor is solved for the design Pfa at every CPI. Available in `run`; `montecarlo` rejects it.
+
+### Changed
+
+- `ProcessingChain::cfar()` throws `std::logic_error` for a clutter-map scenario, and `ProcessingChain::process()` takes an optional `ClutterMapCfar*` that such a scenario requires.
+
 ### Fixed
 
 - Barker samples that fall exactly on a chip boundary could round into the previous chip, for example every chip after the first with `barker_length = 11`, a 1.1 us pulse and 10 MHz sampling.

@@ -14,7 +14,7 @@ detection analysis. No third-party dependencies.
 | Corner turn | radar::transpose() |
 | MTI | radar::apply_mti() |
 | Doppler | radar::DopplerProcessor |
-| Detection | radar::CfarDetector (CA/GO/SO via summed-area table, OS via `nth_element`) |
+| Detection | radar::CfarDetector (CA/GO/SO via summed-area table, OS via `nth_element`), radar::ClutterMapCfar (per-cell average over CPIs) |
 | Clustering | radar::cluster_detections() |
 | Tracking | radar::Tracker (M-of-N confirmation, alpha-beta smoothing) |
 | Whole chain | radar::ProcessingChain, radar::run_simulation() |
