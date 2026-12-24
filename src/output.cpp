@@ -174,6 +174,24 @@ void write_pd_csv(const std::filesystem::path& path, const MonteCarloResult& res
     }
 }
 
+void write_ambiguity_csv(const std::filesystem::path& path, const AmbiguitySurface& surface) {
+    auto out = open_output(path);
+    const RealMatrix& map = surface.magnitude_squared;
+    out << "delay_s";
+    for (std::size_t c = 0; c < map.cols(); ++c) {
+        out << "," << surface.doppler_hz(c);
+    }
+    out << "\n";
+    for (std::size_t r = 0; r < map.rows(); ++r) {
+        out << std::defaultfloat << std::setprecision(10) << surface.delay_s(r) << std::fixed << std::setprecision(2);
+        for (std::size_t c = 0; c < map.cols(); ++c) {
+            const double db = std::max(linear_to_db(map(r, c)), -100.0);
+            out << "," << (std::abs(db) < 0.005 ? 0.0 : db);  // avoid printing -0.00 at the peak
+        }
+        out << "\n";
+    }
+}
+
 std::string base64_encode(const std::vector<std::uint8_t>& bytes) {
     static constexpr std::string_view kAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string out;

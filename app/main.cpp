@@ -1,10 +1,13 @@
+#include "radar/ambiguity.hpp"
 #include "radar/chain.hpp"
 #include "radar/complex_math.hpp"
 #include "radar/config.hpp"
 #include "radar/monte_carlo.hpp"
 #include "radar/output.hpp"
 #include "radar/signal_model.hpp"
+#include "radar/waveform.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <iomanip>
@@ -26,6 +29,7 @@ constexpr std::string_view kUsage = R"(radar_sim - pulse-Doppler radar signal pr
 Usage:
   radar_sim run <scenario.ini> [options]         simulate and process CPIs, write map/detections/tracks
   radar_sim montecarlo <scenario.ini> [options]  Pd vs SNR and empirical Pfa through the full chain
+  radar_sim ambiguity <scenario.ini> [options]   ambiguity function of the transmit pulse as CSV
   radar_sim info <scenario.ini>                  print derived radar parameters and link budget
   radar_sim --help | --version
 
@@ -38,6 +42,9 @@ Options:
   --mti <none|two_pulse|three_pulse>
                        override [processing] mti
   --swerling <0|1>     override [monte_carlo] swerling
+  --max-doppler <Hz>   ambiguity: Doppler span +/-Hz (default: waveform bandwidth,
+                       at most half the sample rate)
+  --doppler-bins <n>   ambiguity: odd number of Doppler columns (default: 201)
   --threads <n>        OpenMP thread count (default: all cores)
   --dynamic-range <dB> PPM image dynamic range (default: 60)
   -q, --quiet          only print the summary and timing
@@ -53,6 +60,8 @@ struct Options {
     std::optional<std::string> cfar;
     std::optional<std::string> mti;
     std::optional<std::string> swerling;
+    std::optional<double> max_doppler_hz;
+    std::size_t doppler_bins = 201;
     std::optional<int> threads;
     double dynamic_range_db = 60.0;
     bool quiet = false;
@@ -101,6 +110,10 @@ Options parse_args(const std::vector<std::string>& args) {
             o.mti = next(a);
         } else if (a == "--swerling") {
             o.swerling = next(a);
+        } else if (a == "--max-doppler") {
+            o.max_doppler_hz = static_cast<double>(parse_unsigned(a, next(a)));
+        } else if (a == "--doppler-bins") {
+            o.doppler_bins = static_cast<std::size_t>(parse_unsigned(a, next(a)));
         } else if (a == "--threads") {
             o.threads = static_cast<int>(parse_unsigned(a, next(a)));
         } else if (a == "--dynamic-range") {
@@ -118,7 +131,8 @@ Options parse_args(const std::vector<std::string>& args) {
     }
     o.command = positional[0];
     o.scenario = positional[1];
-    if (o.command != "run" && o.command != "montecarlo" && o.command != "info") {
+    if (o.command != "run" && o.command != "montecarlo" && o.command != "ambiguity" &&
+        o.command != "info") {
         throw UsageError("unknown command '" + o.command + "'");
     }
     return o;
@@ -180,14 +194,14 @@ int threads_in_use() {
 
 void print_info(const radar::Scenario& s, std::ostream& os) {
     const auto& r = s.radar;
-    const double time_bandwidth = r.waveform == radar::WaveformType::Barker
-                                      ? static_cast<double>(r.barker_length)
-                                      : r.effective_bandwidth_hz() * r.pulse_width_s;
+    const std::size_t chips = r.code_length();
+    const double time_bandwidth =
+        chips > 0 ? static_cast<double>(chips) : r.effective_bandwidth_hz() * r.pulse_width_s;
     os << std::fixed << std::setprecision(2);
     os << "Scenario: " << s.name << "\n"
        << "  waveform              " << radar::to_string(r.waveform);
-    if (r.waveform == radar::WaveformType::Barker) {
-        os << " " << r.barker_length;
+    if (chips > 0) {
+        os << " " << chips;
     }
     os << "\n"
        << "  wavelength            " << r.wavelength() * 100.0 << " cm\n"
@@ -211,6 +225,18 @@ void print_info(const radar::Scenario& s, std::ostream& os) {
     }
 }
 
+void write_ambiguity(const Options& o, const radar::Scenario& s) {
+    const auto& r = s.radar;
+    const double max_doppler = o.max_doppler_hz.value_or(std::min(r.effective_bandwidth_hz(), 0.5 * r.sample_rate_hz));
+    const auto surface =
+        radar::ambiguity_function(radar::make_transmit_pulse(r), r.sample_rate_hz, max_doppler, o.doppler_bins);
+    std::filesystem::create_directories(o.output);
+    const auto path = o.output / "ambiguity.csv";
+    radar::write_ambiguity_csv(path, surface);
+    std::cout << "Wrote " << path.string() << ": " << surface.magnitude_squared.rows() << " delays x "
+              << surface.magnitude_squared.cols() << " Doppler bins, " << radar::to_string(r.waveform) << " pulse\n";
+}
+
 int run(const Options& o) {
     radar::Scenario scenario = radar::load_scenario(o.scenario);
     apply_overrides(o, scenario);
@@ -221,6 +247,10 @@ int run(const Options& o) {
 #endif
     if (o.command == "info") {
         print_info(scenario, std::cout);
+        return EXIT_SUCCESS;
+    }
+    if (o.command == "ambiguity") {
+        write_ambiguity(o, scenario);
         return EXIT_SUCCESS;
     }
     std::filesystem::create_directories(o.output);

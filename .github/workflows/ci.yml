@@ -42,6 +42,11 @@ jobs:
           ./build/radar_sim info scenarios/default.ini
           ./build/radar_sim run scenarios/default.ini -o out
           ./build/radar_sim montecarlo scenarios/monte_carlo.ini --trials 100 -o out
+          for waveform in default barker13 p4; do
+            ./build/radar_sim ambiguity "scenarios/$waveform.ini" -o "out/$waveform"
+            test -s "out/$waveform/ambiguity.csv"
+          done
+          if ./build/radar_sim ambiguity scenarios/p4.ini --doppler-bins 10 -o out/invalid; then exit 1; fi
           test -s out/viewer.html && test -s out/range_doppler.ppm && test -s out/pd_curve.csv
 
   sanitizers:
