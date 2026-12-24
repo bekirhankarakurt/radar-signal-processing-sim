@@ -164,6 +164,8 @@ CfarDetector::CfarDetector(CfarType type, const CfarWindow& window, double pfa, 
         case CfarType::SmallestOf:
             alpha_ = so_cfar_alpha(n, pfa);
             break;
+        case CfarType::ClutterMap:
+            throw std::invalid_argument("clutter-map CFAR has no training window; use ClutterMapCfar");
     }
 }
 
@@ -231,6 +233,8 @@ CfarResult CfarDetector::detect(const RealMatrix& power_map) const {
         case CfarType::GreatestOf:
         case CfarType::SmallestOf:
             return detect_go_so(power_map);
+        case CfarType::ClutterMap:
+            break;
     }
     throw std::logic_error("unknown CFAR type");
 }

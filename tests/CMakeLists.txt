@@ -7,6 +7,7 @@ set(RADAR_TESTS
     test_doppler
     test_cfar
     test_clustering
+    test_clutter_map
     test_tracker
     test_statistics
     test_chain

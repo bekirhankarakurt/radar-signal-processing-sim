@@ -13,6 +13,9 @@
 namespace radar {
 
 MonteCarloResult run_monte_carlo(const Scenario& input, StageTimer& timer) {
+    if (input.processing.cfar == CfarType::ClutterMap) {
+        throw std::invalid_argument("montecarlo processes independent CPIs and does not support cfar = cmap");
+    }
     Scenario scenario = input;
     scenario.targets.clear();
     const auto& mc = scenario.monte_carlo;
@@ -105,6 +108,8 @@ MonteCarloResult run_monte_carlo(const Scenario& input, StageTimer& timer) {
                         break;
                     case CfarType::SmallestOf:
                         p.pd_cfar = pd_swerling1_so_cfar(snr, result.training_cells, cfar.alpha());
+                        break;
+                    case CfarType::ClutterMap:  // rejected above
                         break;
                 }
             }
