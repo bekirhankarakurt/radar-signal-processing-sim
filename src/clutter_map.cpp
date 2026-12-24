@@ -37,7 +37,8 @@ double clutter_map_pfa(double gain, std::size_t warmup, std::size_t updates, dou
 }
 
 double clutter_map_alpha(double gain, std::size_t warmup, std::size_t updates, double pfa) {
-    if (!(gain > 0.0 && gain <= 1.0) || warmup == 0 || !(pfa > 0.0 && pfa < 1.0)) {
+    const bool valid = gain > 0.0 && gain <= 1.0 && warmup > 0 && pfa > 0.0 && pfa < 1.0;  // false for NaN
+    if (!valid) {
         throw std::invalid_argument("invalid clutter-map CFAR parameters");
     }
     // -log(Pfa) is concave in alpha and never exceeds alpha, so Newton's method started at
