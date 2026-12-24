@@ -2,6 +2,7 @@
 
 #include "radar/complex_math.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <stdexcept>
@@ -36,6 +37,15 @@ const BarkerCode* find_barker(std::size_t length) noexcept {
 
 [[noreturn]] void bad_barker_length() {
     throw std::invalid_argument("Barker length must be 2, 3, 4, 5, 7, 11 or 13");
+}
+
+/// Chip containing time t, for t inside the pulse.
+///
+/// A sample instant that falls on a chip boundary can round to just below it, which would repeat the
+/// previous chip. The tolerance of 1e-9 chip puts such a sample in the chip it starts.
+std::size_t chip_index(double t, std::size_t length, double pulse_width_s) noexcept {
+    const double position = t * static_cast<double>(length) / pulse_width_s;
+    return std::min(static_cast<std::size_t>(position + 1e-9), length - 1);
 }
 
 }  // namespace
@@ -86,10 +96,7 @@ Complex barker_sample(double t, std::size_t length, double pulse_width_s) {
     if (code == nullptr) {
         bad_barker_length();
     }
-    const double chip = pulse_width_s / static_cast<double>(length);
-    const auto index = static_cast<std::size_t>(std::floor(t / chip));
-    const std::size_t i = index < code->length ? index : code->length - 1;
-    return {static_cast<double>(code->chips[i]), 0.0};
+    return {static_cast<double>(code->chips[chip_index(t, length, pulse_width_s)]), 0.0};
 }
 
 ComplexVector make_barker_pulse(std::size_t length, double pulse_width_s, double sample_rate_hz) {
