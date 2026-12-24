@@ -200,6 +200,16 @@ TEST(barker13_compression_gain_and_sidelobes) {
     CHECK_NEAR(peak_sidelobe_db(profile, peak), 20.0 * std::log10(1.0 / static_cast<double>(kLength)), 0.5);
 }
 
+TEST(barker_chips_stay_aligned_when_boundaries_round_down) {
+    // 1.1 us at 10 MHz is one sample per chip, but n / fs divided by the chip length rounds below n.
+    const std::vector<int> code = barker_code(11);
+    const ComplexVector pulse = make_barker_pulse(11, 1.1e-6, 10e6);
+    CHECK(pulse.size() == code.size());
+    for (std::size_t n = 0; n < std::min(pulse.size(), code.size()); ++n) {
+        CHECK_NEAR(pulse[n].real(), static_cast<double>(code[n]), 0.0);
+    }
+}
+
 TEST(rejects_mismatched_input) {
     const ComplexVector chirp = make_lfm_chirp(kBandwidth, kPulse, kFs);
     const PulseCompressor pc(chirp, {}, 1000, 900);

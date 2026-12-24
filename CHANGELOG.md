@@ -11,6 +11,10 @@ project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Barker phase-coded pulses (lengths 2, 3, 4, 5, 7, 11 and 13), selected with `waveform = barker` and `barker_length`. Effective bandwidth is N/pulse width, so the range resolution is one chip and the time-bandwidth product is N.
 - GO-CFAR and SO-CFAR (greatest-of / smallest-of cell averaging) with closed-form Pfa and Swerling 1 Pd, selectable as `go` and `so`.
 
+### Fixed
+
+- Barker samples that fall exactly on a chip boundary could round into the previous chip, for example every chip after the first with `barker_length = 11`, a 1.1 us pulse and 10 MHz sampling.
+
 ## [1.0.0] - 2026-11-04
 
 ### Added
