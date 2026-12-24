@@ -45,6 +45,7 @@ add_library(radar_core
     src/cfar.cpp
     src/chain.cpp
     src/clustering.cpp
+    src/clutter_map.cpp
     src/config.cpp
     src/doppler.cpp
     src/fft.cpp

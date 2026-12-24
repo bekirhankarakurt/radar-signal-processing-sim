@@ -15,7 +15,7 @@ namespace radar {
 enum class Swerling : std::uint8_t { Zero, One };
 enum class WaveformType : std::uint8_t { Lfm, Barker, P4 };
 enum class MtiType : std::uint8_t { None, TwoPulse, ThreePulse };
-enum class CfarType : std::uint8_t { CellAveraging, OrderedStatistic, GreatestOf, SmallestOf };
+enum class CfarType : std::uint8_t { CellAveraging, OrderedStatistic, GreatestOf, SmallestOf, ClutterMap };
 
 struct RadarParameters {
     double carrier_hz = 9.5e9;
@@ -60,6 +60,8 @@ struct ProcessingParameters {
     std::size_t train_range = 8;
     std::size_t train_doppler = 4;
     double os_rank = 0.75;          ///< OS-CFAR order statistic as a fraction of training cells.
+    double clutter_map_gain = 0.05;       ///< Clutter-map weight of the newest CPI, in (0, 1].
+    std::size_t clutter_map_warmup = 10;  ///< CPIs averaged before the clutter map tests any cell.
     std::size_t doppler_fft = 0;    ///< 0 selects the next power of two above the pulse count.
     double clutter_notch_mps = 0.0;  ///< Discard CFAR hits with |velocity| below this (zero-velocity notch).
 };

@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <optional>
+#include <stdexcept>
 #include <string>
 
 namespace radar {
@@ -20,6 +21,13 @@ std::size_t doppler_fft_size(const Scenario& s) {
 
 CfarWindow cfar_window(const ProcessingParameters& p) {
     return {p.guard_range, p.guard_doppler, p.train_range, p.train_doppler};
+}
+
+std::optional<CfarDetector> make_window_cfar(const ProcessingParameters& p) {
+    if (p.cfar == CfarType::ClutterMap) {
+        return std::nullopt;
+    }
+    return CfarDetector(p.cfar, cfar_window(p), p.cfar_pfa, p.os_rank);
 }
 
 /// Optional stage timing: a no-op when no timer is supplied.
@@ -43,8 +51,7 @@ ProcessingChain::ProcessingChain(const Scenario& scenario)
                   scenario.radar.fast_time_samples(), scenario.radar.range_bins()),
       doppler_(scenario.radar.pulses - mti_order(scenario.processing.mti), doppler_fft_size(scenario),
                scenario.processing.doppler_window),
-      cfar_(scenario.processing.cfar, cfar_window(scenario.processing), scenario.processing.cfar_pfa,
-            scenario.processing.os_rank) {
+      cfar_(make_window_cfar(scenario.processing)) {
     const auto& r = scenario.radar;
     axes_.range_bin_m = r.range_bin_m();
     axes_.doppler_bins = doppler_.fft_size();
@@ -70,13 +77,18 @@ RealMatrix ProcessingChain::range_doppler_map(const ComplexMatrix& cube, StageTi
     return doppler_.process(range_major);
 }
 
-CpiResult ProcessingChain::process(const ComplexMatrix& cube, std::size_t cpi, StageTimer* timer) const {
+CpiResult ProcessingChain::process(const ComplexMatrix& cube, std::size_t cpi, StageTimer* timer,
+                                   ClutterMapCfar* clutter_map) const {
+    const bool use_clutter_map = scenario_.processing.cfar == CfarType::ClutterMap;
+    if (use_clutter_map && clutter_map == nullptr) {
+        throw std::invalid_argument("clutter-map CFAR needs a ClutterMapCfar carried across CPIs");
+    }
     CpiResult result;
     result.rd_map = range_doppler_map(cube, timer);
     {
         const std::string cfar_name{to_string(scenario_.processing.cfar)};
         const MaybeScope s(timer, cfar_name.c_str());
-        result.cfar = cfar_.detect(result.rd_map);
+        result.cfar = use_clutter_map ? clutter_map->detect(result.rd_map) : cfar().detect(result.rd_map);
         const double notch = scenario_.processing.clutter_notch_mps;
         if (notch > 0.0) {
             for (std::size_t d = 0; d < result.rd_map.cols(); ++d) {
@@ -102,6 +114,12 @@ SimulationResult run_simulation(const Scenario& scenario, StageTimer& timer) {
     const ProcessingChain chain(scenario);
     Tracker tracker(scenario.tracker, scenario.cpi_start_s(1));
 
+    std::optional<ClutterMapCfar> clutter_map;
+    if (scenario.processing.cfar == CfarType::ClutterMap) {
+        const auto& p = scenario.processing;
+        clutter_map.emplace(p.clutter_map_gain, p.clutter_map_warmup, p.cfar_pfa);
+    }
+
     SimulationResult result;
     result.axes = chain.axes();
     for (std::size_t cpi = 0; cpi < scenario.cpis; ++cpi) {
@@ -111,7 +129,7 @@ SimulationResult run_simulation(const Scenario& scenario, StageTimer& timer) {
             cube = model.generate(cpi);
         }
         result.raw_samples += cube.size();
-        CpiResult cpi_result = chain.process(cube, cpi, &timer);
+        CpiResult cpi_result = chain.process(cube, cpi, &timer, clutter_map ? &*clutter_map : nullptr);
         {
             const auto s = timer.scope("tracking");
             tracker.update(cpi_result.detections, cpi);

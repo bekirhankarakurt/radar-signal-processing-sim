@@ -52,7 +52,8 @@ struct CfarResult {
 [[nodiscard]] double so_cfar_alpha(std::size_t training_cells, double pfa);
 
 /// 2-D CFAR over a range-Doppler power map. The Doppler axis is treated as circular;
-/// range cells whose window would leave the map are not tested.
+/// range cells whose window would leave the map are not tested. CfarType::ClutterMap has no
+/// window and is rejected: see ClutterMapCfar.
 class CfarDetector {
 public:
     CfarDetector(CfarType type, const CfarWindow& window, double pfa, double os_rank_fraction = 0.75);

@@ -135,6 +135,26 @@ TEST(parses_go_and_so_cfar) {
     CHECK(scenario_from_ini("[processing]\ncfar = GO\n").processing.cfar == CfarType::GreatestOf);
 }
 
+TEST(clutter_map_configuration) {
+    const Scenario s = scenario_from_ini(
+        "[simulation]\ncpis = 13\n[processing]\ncfar = CMAP\nclutter_map_gain = 0.2\nclutter_map_warmup = 12\n");
+    CHECK(s.processing.cfar == CfarType::ClutterMap);
+    CHECK_NEAR(s.processing.clutter_map_gain, 0.2, 0.0);
+    CHECK(s.processing.clutter_map_warmup == 12);
+    CHECK(to_string(CfarType::ClutterMap) == "Clutter-map CFAR");
+    // The warm-up must end before the run does, but only when the clutter map is used.
+    CHECK_THROWS(scenario_from_ini("[processing]\ncfar = cmap\n"));
+    CHECK_THROWS(scenario_from_ini("[simulation]\ncpis = 12\n[processing]\ncfar = cmap\nclutter_map_warmup = 12\n"));
+    CHECK(scenario_from_ini("[processing]\nclutter_map_warmup = 12\n").cpis == 1);
+    CHECK_THROWS(scenario_from_ini("[processing]\nclutter_map_warmup = 0\n"));
+    CHECK_THROWS(scenario_from_ini("[processing]\nclutter_map_warmup = 2.5\n"));
+    CHECK_THROWS(scenario_from_ini("[processing]\nclutter_map_warmup = -1\n"));
+    CHECK_THROWS(scenario_from_ini("[processing]\nclutter_map_gain = 0\n"));
+    CHECK_THROWS(scenario_from_ini("[processing]\nclutter_map_gain = 1.01\n"));
+    CHECK_THROWS(scenario_from_ini("[processing]\nclutter_map_gain = nan\n"));
+    CHECK_THROWS(scenario_from_ini("[processing]\nclutter_map_gain = fast\n"));
+}
+
 TEST(barker_waveform_configuration) {
     const Scenario s = scenario_from_ini(R"(
 [radar]

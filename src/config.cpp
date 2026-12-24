@@ -215,11 +215,12 @@ constexpr std::array<std::pair<const char*, Swerling>, 2> kSwerlingNames{
     {{"0", Swerling::Zero}, {"1", Swerling::One}}};
 constexpr std::array<std::pair<const char*, MtiType>, 3> kMtiNames{
     {{"none", MtiType::None}, {"two_pulse", MtiType::TwoPulse}, {"three_pulse", MtiType::ThreePulse}}};
-constexpr std::array<std::pair<const char*, CfarType>, 4> kCfarNames{
+constexpr std::array<std::pair<const char*, CfarType>, 5> kCfarNames{
     {{"ca", CfarType::CellAveraging},
      {"os", CfarType::OrderedStatistic},
      {"go", CfarType::GreatestOf},
-     {"so", CfarType::SmallestOf}}};
+     {"so", CfarType::SmallestOf},
+     {"cmap", CfarType::ClutterMap}}};
 
 void require(bool ok, const std::string& message) {
     if (!ok) {
@@ -308,6 +309,8 @@ Scenario scenario_from_ini(std::string_view text) {
             r.read("train_range", p.train_range);
             r.read("train_doppler", p.train_doppler);
             r.read("os_rank", p.os_rank);
+            r.read("clutter_map_gain", p.clutter_map_gain);
+            r.read("clutter_map_warmup", p.clutter_map_warmup);
             r.read("doppler_fft", p.doppler_fft);
             r.read("clutter_notch_mps", p.clutter_notch_mps);
         } else if (section.name == "clutter") {
@@ -409,6 +412,10 @@ void Scenario::validate() const {
     require(p.clutter_notch_mps >= 0.0 && p.clutter_notch_mps < r.max_unambiguous_velocity_mps(),
             "processing.clutter_notch_mps must be in [0, unambiguous velocity)");
     require(p.os_rank > 0.0 && p.os_rank <= 1.0, "processing.os_rank must be in (0, 1]");
+    require(p.clutter_map_gain > 0.0 && p.clutter_map_gain <= 1.0, "processing.clutter_map_gain must be in (0, 1]");
+    require(p.clutter_map_warmup >= 1, "processing.clutter_map_warmup must be >= 1");
+    require(p.cfar != CfarType::ClutterMap || p.clutter_map_warmup < cpis,
+            "processing.clutter_map_warmup must be less than simulation.cpis, otherwise no cell is ever tested");
     require(p.doppler_fft == 0 || is_power_of_two(p.doppler_fft), "processing.doppler_fft must be a power of two");
     require(p.doppler_fft == 0 || p.doppler_fft >= r.pulses, "processing.doppler_fft must be >= radar.pulses");
     const std::size_t doppler_bins = p.doppler_fft == 0 ? next_power_of_two(r.pulses) : p.doppler_fft;
@@ -481,6 +488,8 @@ std::string_view to_string(CfarType type) noexcept {
             return "GO-CFAR";
         case CfarType::SmallestOf:
             return "SO-CFAR";
+        case CfarType::ClutterMap:
+            return "Clutter-map CFAR";
     }
     return "unknown";
 }
