@@ -13,7 +13,7 @@
 namespace radar {
 
 enum class Swerling : std::uint8_t { Zero, One };
-enum class WaveformType : std::uint8_t { Lfm, Barker };
+enum class WaveformType : std::uint8_t { Lfm, Barker, P4 };
 enum class MtiType : std::uint8_t { None, TwoPulse, ThreePulse };
 enum class CfarType : std::uint8_t { CellAveraging, OrderedStatistic, GreatestOf, SmallestOf };
 
@@ -22,6 +22,7 @@ struct RadarParameters {
     WaveformType waveform = WaveformType::Lfm;
     double bandwidth_hz = 5e6;
     std::size_t barker_length = 13;  ///< Code length when waveform is Barker.
+    std::size_t p4_length = 100;     ///< Code length when waveform is P4.
     double pulse_width_s = 10e-6;
     double prf_hz = 10e3;
     std::size_t pulses = 64;
@@ -38,7 +39,9 @@ struct RadarParameters {
     [[nodiscard]] std::size_t range_bins() const noexcept;
     [[nodiscard]] std::size_t fast_time_samples() const noexcept;
     [[nodiscard]] double range_bin_m() const noexcept;
-    /// Sweep bandwidth for LFM, or barker_length / pulse_width_s for a Barker code.
+    /// Chips per pulse of the selected phase code, or 0 for LFM.
+    [[nodiscard]] std::size_t code_length() const noexcept;
+    /// Sweep bandwidth for LFM, or code_length() / pulse_width_s for a phase code.
     [[nodiscard]] double effective_bandwidth_hz() const noexcept;
     [[nodiscard]] double range_resolution_m() const noexcept;
     [[nodiscard]] double unambiguous_range_m() const noexcept;

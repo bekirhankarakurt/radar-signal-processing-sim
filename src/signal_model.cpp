@@ -141,10 +141,7 @@ ComplexMatrix SignalModel::generate(const std::vector<TargetEcho>& echoes, std::
             const auto last = static_cast<std::size_t>(std::ceil((delay + radar.pulse_width_s) * fs));
             for (std::size_t n = first; n < std::min(last, samples); ++n) {
                 const double t = static_cast<double>(n) / fs - delay;
-                const Complex baseband = radar.waveform == WaveformType::Barker
-                                             ? barker_sample(t, radar.barker_length, radar.pulse_width_s)
-                                             : lfm_sample(t, radar.bandwidth_hz, radar.pulse_width_s);
-                row[n] += carrier * baseband;
+                row[n] += carrier * transmit_sample(t, radar);
             }
         }
     }

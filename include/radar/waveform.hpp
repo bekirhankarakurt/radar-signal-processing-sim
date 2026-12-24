@@ -35,7 +35,28 @@ namespace radar {
 /// or a pulse shorter than one sample.
 [[nodiscard]] ComplexVector make_barker_pulse(std::size_t length, double pulse_width_s, double sample_rate_hz);
 
-/// Transmitted baseband pulse selected by `radar.waveform` (LFM chirp or Barker code).
+/// P4 polyphase code (Lewis and Kretschmer): chip m has phase pi m (m - N) / N, m = 0 .. N - 1.
+///
+/// Unit modulus. The aperiodic autocorrelation is |sin(pi k^2 / N) / sin(pi k / N)| at lag k, so the
+/// peak sidelobe grows as about 0.48 sqrt(N) against a main peak of N. The periodic autocorrelation
+/// is zero at every non-zero lag. Throws std::invalid_argument for a length below 2.
+[[nodiscard]] ComplexVector p4_code(std::size_t length);
+
+/// P4 sample at time t from the pulse start: the chip that contains t, or 0 outside the pulse.
+///
+/// Throws std::invalid_argument when `length` is below 2 and t falls inside the pulse.
+[[nodiscard]] Complex p4_sample(double t, std::size_t length, double pulse_width_s);
+
+/// Sampled P4 pulse. Same length convention as make_lfm_chirp (round(pulse_width * sample_rate) samples).
+///
+/// Throws std::invalid_argument for a length below 2, a non-positive duration or sample rate,
+/// or a pulse shorter than one sample.
+[[nodiscard]] ComplexVector make_p4_pulse(std::size_t length, double pulse_width_s, double sample_rate_hz);
+
+/// Value at time t from the pulse start of the waveform selected by `radar.waveform`.
+[[nodiscard]] Complex transmit_sample(double t, const RadarParameters& radar);
+
+/// Transmitted baseband pulse selected by `radar.waveform` (LFM chirp, Barker code or P4 code).
 [[nodiscard]] ComplexVector make_transmit_pulse(const RadarParameters& radar);
 
 }  // namespace radar

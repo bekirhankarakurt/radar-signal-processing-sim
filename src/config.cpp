@@ -28,11 +28,21 @@ std::size_t RadarParameters::fast_time_samples() const noexcept { return range_b
 
 double RadarParameters::range_bin_m() const noexcept { return kSpeedOfLight / (2.0 * sample_rate_hz); }
 
-double RadarParameters::effective_bandwidth_hz() const noexcept {
-    if (waveform == WaveformType::Barker) {
-        return static_cast<double>(barker_length) / pulse_width_s;
+std::size_t RadarParameters::code_length() const noexcept {
+    switch (waveform) {
+        case WaveformType::Barker:
+            return barker_length;
+        case WaveformType::P4:
+            return p4_length;
+        case WaveformType::Lfm:
+            break;
     }
-    return bandwidth_hz;
+    return 0;
+}
+
+double RadarParameters::effective_bandwidth_hz() const noexcept {
+    const std::size_t chips = code_length();
+    return chips > 0 ? static_cast<double>(chips) / pulse_width_s : bandwidth_hz;
 }
 
 double RadarParameters::range_resolution_m() const noexcept {
@@ -199,8 +209,8 @@ private:
     std::set<std::string, std::less<>> used_;
 };
 
-constexpr std::array<std::pair<const char*, WaveformType>, 2> kWaveformNames{
-    {{"lfm", WaveformType::Lfm}, {"barker", WaveformType::Barker}}};
+constexpr std::array<std::pair<const char*, WaveformType>, 3> kWaveformNames{
+    {{"lfm", WaveformType::Lfm}, {"barker", WaveformType::Barker}, {"p4", WaveformType::P4}}};
 constexpr std::array<std::pair<const char*, Swerling>, 2> kSwerlingNames{
     {{"0", Swerling::Zero}, {"1", Swerling::One}}};
 constexpr std::array<std::pair<const char*, MtiType>, 3> kMtiNames{
@@ -276,6 +286,7 @@ Scenario scenario_from_ini(std::string_view text) {
             r.read_enum("waveform", p.waveform, kWaveformNames);
             r.read("bandwidth_hz", p.bandwidth_hz);
             r.read("barker_length", p.barker_length);
+            r.read("p4_length", p.p4_length);
             r.read("pulse_width_s", p.pulse_width_s);
             r.read("prf_hz", p.prf_hz);
             r.read("pulses", p.pulses);
@@ -377,6 +388,11 @@ void Scenario::validate() const {
             require(r.sample_rate_hz * r.pulse_width_s + 1e-6 >= static_cast<double>(r.barker_length),
                     "radar Barker chip must span at least one sample");
             break;
+        case WaveformType::P4:
+            require(r.p4_length >= 2, "radar.p4_length must be at least 2");
+            require(r.sample_rate_hz * r.pulse_width_s + 1e-6 >= static_cast<double>(r.p4_length),
+                    "radar P4 chip must span at least one sample");
+            break;
     }
     require(r.prf_hz > 0.0, "radar.prf_hz must be positive");
     require(r.pulse_width_s < r.pri(), "radar.pulse_width_s must be shorter than the PRI");
@@ -437,6 +453,8 @@ std::string_view to_string(WaveformType type) noexcept {
             return "lfm";
         case WaveformType::Barker:
             return "barker";
+        case WaveformType::P4:
+            return "p4";
     }
     return "unknown";
 }
