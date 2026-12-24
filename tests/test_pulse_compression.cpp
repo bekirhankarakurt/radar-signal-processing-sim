@@ -210,6 +210,68 @@ TEST(barker_chips_stay_aligned_when_boundaries_round_down) {
     }
 }
 
+TEST(p4_code_has_constant_modulus_and_ideal_periodic_autocorrelation) {
+    for (const std::size_t length : {std::size_t{2}, std::size_t{3}, std::size_t{16}, std::size_t{25}, std::size_t{100}}) {
+        const ComplexVector code = p4_code(length);
+        CHECK(code.size() == length);
+        CHECK_NEAR(std::abs(code[0] - Complex{1.0, 0.0}), 0.0, 1e-15);
+        for (std::size_t m = 0; m < length; ++m) {
+            CHECK_NEAR(std::abs(code[m]), 1.0, 1e-12);
+            // Phase pi m (m - N) / N is symmetric about the code centre.
+            CHECK_NEAR(std::abs(code[m] - code[(length - m) % length]), 0.0, 1e-12);
+        }
+        for (std::size_t lag = 1; lag < length; ++lag) {
+            Complex periodic{0.0, 0.0};
+            for (std::size_t m = 0; m < length; ++m) {
+                periodic += code[(m + lag) % length] * std::conj(code[m]);
+            }
+            CHECK_NEAR(std::abs(periodic), 0.0, 1e-10);
+        }
+    }
+    // N = 4: phases 0, -3 pi / 4, -pi, -3 pi / 4.
+    const ComplexVector four = p4_code(4);
+    CHECK_NEAR(std::abs(four[1] - cis(-0.75 * kPi)), 0.0, 1e-12);
+    CHECK_NEAR(std::abs(four[2] - Complex{-1.0, 0.0}), 0.0, 1e-12);
+    CHECK_THROWS(p4_code(0));
+    CHECK_THROWS(p4_code(1));
+}
+
+TEST(p4_pulse_holds_each_chip_for_its_samples) {
+    constexpr std::size_t kLength = 100;
+    constexpr double kPulseWidth = 10e-6;
+    const ComplexVector code = p4_code(kLength);
+    for (const std::size_t per_chip : {std::size_t{1}, std::size_t{3}}) {
+        const double fs = 10e6 * static_cast<double>(per_chip);
+        const ComplexVector pulse = make_p4_pulse(kLength, kPulseWidth, fs);
+        CHECK(pulse.size() == kLength * per_chip);
+        for (std::size_t n = 0; n < pulse.size(); ++n) {
+            CHECK_NEAR(std::abs(pulse[n] - code[n / per_chip]), 0.0, 1e-12);
+        }
+    }
+    CHECK(power(p4_sample(-1e-9, kLength, kPulseWidth)) == 0.0);
+    CHECK(power(p4_sample(kPulseWidth, kLength, kPulseWidth)) == 0.0);
+    CHECK_THROWS(p4_sample(0.0, 0, kPulseWidth));
+    CHECK_THROWS(make_p4_pulse(1, kPulseWidth, 10e6));
+    CHECK_THROWS(make_p4_pulse(kLength, 0.0, 10e6));
+    CHECK_THROWS(make_p4_pulse(kLength, kPulseWidth, 0.0));
+    CHECK_THROWS(make_p4_pulse(kLength, kPulseWidth, 1e3));
+}
+
+TEST(p4_compression_gain_and_sidelobes) {
+    constexpr std::size_t kLength = 100;
+    constexpr std::size_t kSamples = 512;
+    constexpr std::size_t kDelay = 150;
+    const ComplexVector pulse = p4_code(kLength);
+    const PulseCompressor pc(pulse, {}, kSamples, kSamples - kLength);
+    ComplexMatrix cube(1, kSamples);
+    std::copy(pulse.begin(), pulse.end(), cube.row(0) + kDelay);
+    const RealVector profile = power_profile(pc.compress(cube));
+    CHECK_NEAR(profile[kDelay], 100.0, 1e-9);
+    // Largest value of |sin(pi k^2 / N) / sin(pi k / N)| / N for N = 100 is -26.32 dB, at k = 6.
+    CHECK_NEAR(linear_to_db(profile[kDelay + 6] / profile[kDelay]), -26.32, 0.01);
+    CHECK_NEAR(peak_sidelobe_db(profile, kDelay), -26.32, 0.01);
+}
+
 TEST(rejects_mismatched_input) {
     const ComplexVector chirp = make_lfm_chirp(kBandwidth, kPulse, kFs);
     const PulseCompressor pc(chirp, {}, 1000, 900);

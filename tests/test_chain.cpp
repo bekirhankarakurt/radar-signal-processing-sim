@@ -54,11 +54,10 @@ TEST(targets_appear_at_their_range_and_velocity) {
     }
 }
 
-TEST(barker13_scenario_detects_targets_at_their_ranges) {
-    const Scenario s = load_scenario(std::filesystem::path(RADAR_SOURCE_DIR) / "scenarios" / "barker13.ini");
-    CHECK(s.radar.waveform == WaveformType::Barker);
-    CHECK(s.radar.barker_length == 13);
-    CHECK(s.processing.range_window.type == WindowType::Rectangular);
+namespace {
+
+/// Every scenario target must be detected within one range resolution cell in at least one CPI.
+void check_targets_detected(const Scenario& s) {
     const SignalModel model(s);
     const ProcessingChain chain(s);
     const double range_tol = s.radar.range_resolution_m();
@@ -77,6 +76,23 @@ TEST(barker13_scenario_detects_targets_at_their_ranges) {
     for (const int hit : hits) {
         CHECK(hit >= 1);
     }
+}
+
+}  // namespace
+
+TEST(barker13_scenario_detects_targets_at_their_ranges) {
+    const Scenario s = load_scenario(std::filesystem::path(RADAR_SOURCE_DIR) / "scenarios" / "barker13.ini");
+    CHECK(s.radar.waveform == WaveformType::Barker);
+    CHECK(s.radar.barker_length == 13);
+    CHECK(s.processing.range_window.type == WindowType::Rectangular);
+    check_targets_detected(s);
+}
+
+TEST(p4_scenario_detects_targets_at_their_ranges) {
+    const Scenario s = load_scenario(std::filesystem::path(RADAR_SOURCE_DIR) / "scenarios" / "p4.ini");
+    CHECK(s.radar.waveform == WaveformType::P4);
+    CHECK(s.radar.p4_length == 100);
+    check_targets_detected(s);
 }
 
 TEST(on_bin_peak_snr_equals_radar_equation_plus_processing_gain) {

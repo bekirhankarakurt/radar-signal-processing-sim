@@ -121,6 +121,7 @@ TEST(shipped_scenarios_load) {
 TEST(enum_names) {
     CHECK(to_string(WaveformType::Lfm) == "lfm");
     CHECK(to_string(WaveformType::Barker) == "barker");
+    CHECK(to_string(WaveformType::P4) == "p4");
     CHECK(to_string(MtiType::TwoPulse) == "two_pulse");
     CHECK(to_string(CfarType::OrderedStatistic) == "OS-CFAR");
     CHECK(to_string(CfarType::GreatestOf) == "GO-CFAR");
@@ -152,13 +153,40 @@ prf_hz = 5e3
     CHECK_NEAR(s.radar.effective_bandwidth_hz(), 1.0 / chip, 1e-6);
     CHECK_NEAR(s.radar.range_resolution_m(), kSpeedOfLight * chip / 2.0, 1e-6);
     CHECK(scenario_from_ini("[radar]\nwaveform = LFM\n").radar.waveform == WaveformType::Lfm);
-    CHECK_THROWS(scenario_from_ini("[radar]\nwaveform = p4\n"));
+    CHECK_THROWS(scenario_from_ini("[radar]\nwaveform = p3\n"));
     CHECK_THROWS(scenario_from_ini("[radar]\nwaveform = barker\nbarker_length = 6\n"));
     CHECK_THROWS(scenario_from_ini("[radar]\nwaveform = barker\nbarker_length = 12\n"));
     CHECK_THROWS(scenario_from_ini("[radar]\nwaveform = barker\nbarker_length = 1\n"));
     // 10 samples across 13 chips: each chip is shorter than one sample.
     CHECK_THROWS(scenario_from_ini(
         "[radar]\nwaveform = barker\nbarker_length = 13\npulse_width_s = 10e-6\nsample_rate_hz = 1e6\n"));
+}
+
+TEST(p4_waveform_configuration) {
+    const Scenario s = scenario_from_ini(R"(
+[radar]
+waveform = P4
+p4_length = 64
+pulse_width_s = 12.8e-6
+sample_rate_hz = 5e6
+bandwidth_hz = 8e6
+max_range_m = 5000
+prf_hz = 5e3
+)");
+    CHECK(s.radar.waveform == WaveformType::P4);
+    CHECK(s.radar.code_length() == 64);
+    const double chip = s.radar.pulse_width_s / 64.0;
+    CHECK_NEAR(s.radar.effective_bandwidth_hz(), 1.0 / chip, 1e-6);
+    CHECK_NEAR(s.radar.range_resolution_m(), kSpeedOfLight * chip / 2.0, 1e-6);
+    CHECK(Scenario{}.radar.code_length() == 0);
+    // The defaults (10 us at 10 MHz) hold exactly 100 one-sample chips.
+    CHECK(scenario_from_ini("[radar]\nwaveform = p4\n").radar.code_length() == 100);
+    CHECK_THROWS(scenario_from_ini("[radar]\nwaveform = p4\np4_length = 101\n"));
+    CHECK_THROWS(scenario_from_ini("[radar]\nwaveform = p4\np4_length = 0\n"));
+    CHECK_THROWS(scenario_from_ini("[radar]\nwaveform = p4\np4_length = 1\n"));
+    CHECK_THROWS(scenario_from_ini("[radar]\nwaveform = p4\np4_length = -4\n"));
+    CHECK_THROWS(scenario_from_ini("[radar]\nwaveform = p4\np4_length = 8.5\n"));
+    CHECK_THROWS(scenario_from_ini("[radar]\nwaveform = p4\np4_length = many\n"));
 }
 
 TEST_MAIN()
