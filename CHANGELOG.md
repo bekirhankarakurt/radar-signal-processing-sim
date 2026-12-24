@@ -10,6 +10,8 @@ project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Barker phase-coded pulses (lengths 2, 3, 4, 5, 7, 11 and 13), selected with `waveform = barker` and `barker_length`. Effective bandwidth is N/pulse width, so the range resolution is one chip and the time-bandwidth product is N.
 - GO-CFAR and SO-CFAR (greatest-of / smallest-of cell averaging) with closed-form Pfa and Swerling 1 Pd, selectable as `go` and `so`.
+- P4 polyphase pulses of any length from 2 chips, selected with `waveform = p4` and `p4_length`, and the `scenarios/p4.ini` scene.
+- `radar_sim ambiguity` command and `ambiguity_function()`: normalised delay x Doppler ambiguity surface of the transmit pulse, exported as `ambiguity.csv`.
 
 ### Fixed
 
