@@ -1,3 +1,4 @@
+#include "radar/metrics.hpp"
 #include "radar/output.hpp"
 #include "test_helpers.hpp"
 #include "test_framework.hpp"
@@ -47,10 +48,13 @@ TEST(writes_all_artifacts) {
     write_rd_csv(dir / "map.csv", r.cpis.back().rd_map, r.axes);
     write_detections_csv(dir / "det.csv", r.detections);
     write_tracks_csv(dir / "trk.csv", r.tracks);
+    write_track_quality_csv(dir / "tq.csv", evaluate_track_quality(s, r));
     write_timing_csv(dir / "time.csv", timer, s.cpis);
     write_html_viewer(dir / "viewer.html", s, r);
     CHECK(slurp(dir / "det.csv").rfind("cpi,range_m,velocity_mps", 0) == 0);
     CHECK(slurp(dir / "trk.csv").rfind("id,status", 0) == 0);
+    CHECK(slurp(dir / "trk.csv").find("hit_ratio") != std::string::npos);
+    CHECK(slurp(dir / "tq.csv").rfind("target,range_rmse_m", 0) == 0);
     CHECK(slurp(dir / "time.csv").find("pulse compression") != std::string::npos);
     const std::string csv = slurp(dir / "map.csv");
     CHECK(static_cast<std::size_t>(std::count(csv.begin(), csv.end(), '\n')) == r.cpis.back().rd_map.rows() + 1);

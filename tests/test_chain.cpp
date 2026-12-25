@@ -65,7 +65,7 @@ void check_targets_detected(const Scenario& s) {
     for (std::size_t cpi = 0; cpi < s.cpis; ++cpi) {
         const CpiResult result = chain.process(model.generate(cpi), cpi, nullptr);
         for (std::size_t i = 0; i < s.targets.size(); ++i) {
-            const double range = s.targets[i].range_m - s.targets[i].velocity_mps * s.cpi_start_s(cpi);
+            const double range = target_range_at(s.targets[i], s.cpi_start_s(cpi));
             for (const auto& detection : result.detections) {
                 if (std::abs(detection.range_m - range) <= range_tol) {
                     ++hits[i];
@@ -222,6 +222,21 @@ TEST(output_is_deterministic_across_runs_and_threads) {
 #endif
     CHECK(a.data() == b.data());
     CHECK(!(model.generate(4).data() == a.data()));
+}
+
+TEST(accelerating_target_moves_with_closing_acceleration) {
+    Scenario s = testing::small_scenario();
+    Target t = target(2000.0, 10.0, 2.0);
+    t.accel_mps2 = 8.0;
+    s.targets = {t};
+    s.cpi_interval_s = 0.5;
+    const SignalModel model(s);
+    const auto first = model.echoes_for_cpi(0);
+    const auto later = model.echoes_for_cpi(2);
+    CHECK_NEAR(first[0].range_m, 2000.0, 0.0);
+    CHECK_NEAR(first[0].velocity_mps, 10.0, 0.0);
+    CHECK_NEAR(later[0].range_m, target_range_at(t, 1.0), 1e-12);
+    CHECK_NEAR(later[0].velocity_mps, 18.0, 1e-12);
 }
 
 TEST(full_simulation_confirms_tracks) {

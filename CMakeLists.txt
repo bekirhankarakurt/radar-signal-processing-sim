@@ -49,6 +49,8 @@ add_library(radar_core
     src/config.cpp
     src/doppler.cpp
     src/fft.cpp
+    src/kalman.cpp
+    src/metrics.cpp
     src/monte_carlo.cpp
     src/mti.cpp
     src/output.cpp

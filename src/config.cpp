@@ -221,6 +221,8 @@ constexpr std::array<std::pair<const char*, CfarType>, 5> kCfarNames{
      {"go", CfarType::GreatestOf},
      {"so", CfarType::SmallestOf},
      {"cmap", CfarType::ClutterMap}}};
+constexpr std::array<std::pair<const char*, TrackerFilter>, 3> kFilterNames{
+    {{"alpha_beta", TrackerFilter::AlphaBeta}, {"kalman", TrackerFilter::Kalman}, {"imm", TrackerFilter::Imm}}};
 
 void require(bool ok, const std::string& message) {
     if (!ok) {
@@ -329,6 +331,13 @@ Scenario scenario_from_ini(std::string_view text) {
             r.read("velocity_gate_mps", t.velocity_gate_mps);
             r.read("alpha", t.alpha);
             r.read("beta", t.beta);
+            r.read_enum("filter", t.filter, kFilterNames);
+            r.read("process_accel_mps2", t.process_accel_mps2);
+            r.read("process_accel_manoeuvre_mps2", t.process_accel_manoeuvre_mps2);
+            r.read("range_sigma_m", t.range_sigma_m);
+            r.read("velocity_sigma_mps", t.velocity_sigma_mps);
+            r.read("gate_sigma", t.gate_sigma);
+            r.read("imm_switch", t.imm_switch);
         } else if (section.name == "monte_carlo") {
             auto& m = s.monte_carlo;
             r.read("snr_min_db", m.snr_min_db);
@@ -347,6 +356,7 @@ Scenario scenario_from_ini(std::string_view text) {
             Target t;
             r.read("range_m", t.range_m);
             r.read("velocity_mps", t.velocity_mps);
+            r.read("accel_mps2", t.accel_mps2);
             r.read("rcs_m2", t.rcs_m2);
             r.read_enum("swerling", t.swerling, kSwerlingNames);
             s.targets.push_back(t);
@@ -431,6 +441,12 @@ void Scenario::validate() const {
             "tracker: need 1 <= confirm_hits <= confirm_window");
     require(tracker.alpha > 0.0 && tracker.alpha <= 1.0, "tracker.alpha must be in (0, 1]");
     require(tracker.beta >= 0.0 && tracker.beta <= 2.0, "tracker.beta must be in [0, 2]");
+    require(tracker.process_accel_mps2 > 0.0, "tracker.process_accel_mps2 must be positive");
+    require(tracker.process_accel_manoeuvre_mps2 > 0.0, "tracker.process_accel_manoeuvre_mps2 must be positive");
+    require(tracker.range_sigma_m >= 0.0, "tracker.range_sigma_m must be non-negative");
+    require(tracker.velocity_sigma_mps >= 0.0, "tracker.velocity_sigma_mps must be non-negative");
+    require(tracker.gate_sigma > 0.0, "tracker.gate_sigma must be positive");
+    require(tracker.imm_switch > 0.0 && tracker.imm_switch < 1.0, "tracker.imm_switch must be in (0, 1)");
 
     require(monte_carlo.snr_step_db > 0.0, "monte_carlo.snr_step_db must be positive");
     require(monte_carlo.snr_max_db >= monte_carlo.snr_min_db, "monte_carlo.snr_max_db must be >= snr_min_db");
@@ -443,6 +459,7 @@ void Scenario::validate() const {
         const auto& t = targets[i];
         const std::string where = "target " + std::to_string(i + 1) + ": ";
         require(t.range_m >= 0.0 && t.range_m <= r.max_range_m, where + "range_m must be in [0, radar.max_range_m]");
+        require(std::isfinite(t.accel_mps2), where + "accel_mps2 must be finite");
         require(t.rcs_m2 > 0.0, where + "rcs_m2 must be positive");
     }
 }
@@ -495,5 +512,17 @@ std::string_view to_string(CfarType type) noexcept {
 }
 
 std::string_view to_string(Swerling model) noexcept { return model == Swerling::Zero ? "Swerling 0" : "Swerling 1"; }
+
+std::string_view to_string(TrackerFilter filter) noexcept {
+    switch (filter) {
+        case TrackerFilter::AlphaBeta:
+            return "alpha_beta";
+        case TrackerFilter::Kalman:
+            return "kalman";
+        case TrackerFilter::Imm:
+            return "imm";
+    }
+    return "unknown";
+}
 
 }  // namespace radar

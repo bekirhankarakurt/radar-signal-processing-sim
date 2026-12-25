@@ -104,6 +104,33 @@ TEST(validation_catches_inconsistent_parameters) {
     CHECK_THROWS(scenario_from_ini("[tracker]\nconfirm_hits = 5\nconfirm_window = 4\n"));
 }
 
+TEST(tracker_filter_and_target_acceleration) {
+    const Scenario s = scenario_from_ini(
+        "[tracker]\nfilter = IMM\nprocess_accel_mps2 = 0.5\nprocess_accel_manoeuvre_mps2 = 9\n"
+        "range_sigma_m = 0\nvelocity_sigma_mps = 0\ngate_sigma = 4\nimm_switch = 0.1\n"
+        "[target]\nrange_m = 2000\nvelocity_mps = 10\naccel_mps2 = 3\n");
+    CHECK(s.tracker.filter == TrackerFilter::Imm);
+    CHECK_NEAR(s.tracker.process_accel_mps2, 0.5, 0.0);
+    CHECK_NEAR(s.tracker.process_accel_manoeuvre_mps2, 9.0, 0.0);
+    CHECK_NEAR(s.tracker.gate_sigma, 4.0, 0.0);
+    CHECK_NEAR(s.tracker.imm_switch, 0.1, 0.0);
+    CHECK_NEAR(s.targets[0].accel_mps2, 3.0, 0.0);
+    CHECK_NEAR(target_range_at(s.targets[0], 2.0), 2000.0 - 10.0 * 2.0 - 0.5 * 3.0 * 4.0, 1e-12);
+    CHECK_NEAR(target_velocity_at(s.targets[0], 2.0), 16.0, 1e-12);
+    CHECK(scenario_from_ini("[tracker]\nfilter = kalman\n").tracker.filter == TrackerFilter::Kalman);
+    CHECK(Scenario{}.tracker.filter == TrackerFilter::AlphaBeta);
+    CHECK(to_string(TrackerFilter::AlphaBeta) == "alpha_beta");
+    CHECK_THROWS(scenario_from_ini("[tracker]\nfilter = particle\n"));
+    CHECK_THROWS(scenario_from_ini("[tracker]\nprocess_accel_mps2 = 0\n"));
+    CHECK_THROWS(scenario_from_ini("[tracker]\nprocess_accel_manoeuvre_mps2 = -1\n"));
+    CHECK_THROWS(scenario_from_ini("[tracker]\nrange_sigma_m = -0.1\n"));
+    CHECK_THROWS(scenario_from_ini("[tracker]\nvelocity_sigma_mps = -1\n"));
+    CHECK_THROWS(scenario_from_ini("[tracker]\ngate_sigma = 0\n"));
+    CHECK_THROWS(scenario_from_ini("[tracker]\nimm_switch = 0\n"));
+    CHECK_THROWS(scenario_from_ini("[tracker]\nimm_switch = 1\n"));
+    CHECK_THROWS(scenario_from_ini("[tracker]\ngate_sigma = nan\n"));
+}
+
 TEST(shipped_scenarios_load) {
     const std::filesystem::path dir = std::filesystem::path(RADAR_SOURCE_DIR) / "scenarios";
     std::size_t count = 0;

@@ -16,6 +16,7 @@ enum class Swerling : std::uint8_t { Zero, One };
 enum class WaveformType : std::uint8_t { Lfm, Barker, P4 };
 enum class MtiType : std::uint8_t { None, TwoPulse, ThreePulse };
 enum class CfarType : std::uint8_t { CellAveraging, OrderedStatistic, GreatestOf, SmallestOf, ClutterMap };
+enum class TrackerFilter : std::uint8_t { AlphaBeta, Kalman, Imm };
 
 struct RadarParameters {
     double carrier_hz = 9.5e9;
@@ -82,6 +83,13 @@ struct TrackerParameters {
     double velocity_gate_mps = 4.0;
     double alpha = 0.6;
     double beta = 0.2;
+    TrackerFilter filter = TrackerFilter::AlphaBeta;
+    double process_accel_mps2 = 1.0;              ///< Quiet-model process-acceleration sigma.
+    double process_accel_manoeuvre_mps2 = 10.0;   ///< Manoeuvre-model driving-noise sigma.
+    double range_sigma_m = 0.0;                   ///< 0 derives the range-bin quantisation sigma.
+    double velocity_sigma_mps = 0.0;              ///< 0 derives the Doppler-bin quantisation sigma.
+    double gate_sigma = 5.0;                      ///< Mahalanobis gate in measurement sigmas.
+    double imm_switch = 0.05;                     ///< IMM mode-switch probability per CPI.
 };
 
 struct MonteCarloParameters {
@@ -100,9 +108,27 @@ struct MonteCarloParameters {
 struct Target {
     double range_m = 0.0;
     double velocity_mps = 0.0;  ///< Radial velocity, positive when closing.
+    double accel_mps2 = 0.0;    ///< Closing acceleration; range uses -0.5 a t^2.
     double rcs_m2 = 1.0;
     Swerling swerling = Swerling::Zero;
 };
+
+/// Range of `target` at time `time_s`. Unchanged from the constant-velocity formula when accel is 0.
+[[nodiscard]] inline double target_range_at(const Target& target, double time_s) noexcept {
+    double range = target.range_m - target.velocity_mps * time_s;
+    if (target.accel_mps2 != 0.0) {
+        range -= 0.5 * target.accel_mps2 * time_s * time_s;
+    }
+    return range;
+}
+
+/// Closing velocity of `target` at time `time_s`.
+[[nodiscard]] inline double target_velocity_at(const Target& target, double time_s) noexcept {
+    if (target.accel_mps2 == 0.0) {
+        return target.velocity_mps;
+    }
+    return target.velocity_mps + target.accel_mps2 * time_s;
+}
 
 struct Scenario {
     std::string name = "scenario";
@@ -139,5 +165,6 @@ struct IniSection {
 [[nodiscard]] std::string_view to_string(MtiType type) noexcept;
 [[nodiscard]] std::string_view to_string(CfarType type) noexcept;
 [[nodiscard]] std::string_view to_string(Swerling model) noexcept;
+[[nodiscard]] std::string_view to_string(TrackerFilter filter) noexcept;
 
 }  // namespace radar

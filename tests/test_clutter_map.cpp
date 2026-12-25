@@ -230,7 +230,7 @@ TEST(clutter_map_runs_in_the_processing_chain) {
             continue;
         }
         CHECK(result.cfar.tested_cells == result.rd_map.size());
-        const double range = t.range_m - t.velocity_mps * s.cpi_start_s(cpi);
+        const double range = target_range_at(t, s.cpi_start_s(cpi));
         bool found = false;
         for (const auto& d : result.detections) {
             found = found || std::abs(d.range_m - range) <= s.radar.range_resolution_m();
