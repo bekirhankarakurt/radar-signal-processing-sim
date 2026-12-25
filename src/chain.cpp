@@ -112,7 +112,8 @@ CpiResult ProcessingChain::process(const ComplexMatrix& cube, std::size_t cpi, S
 SimulationResult run_simulation(const Scenario& scenario, StageTimer& timer) {
     const SignalModel model(scenario);
     const ProcessingChain chain(scenario);
-    Tracker tracker(scenario.tracker, scenario.cpi_start_s(1));
+    Tracker tracker(scenario.tracker, scenario.cpi_start_s(1), scenario.radar.range_bin_m(),
+                    chain.axes().velocity_bin_mps);
 
     std::optional<ClutterMapCfar> clutter_map;
     if (scenario.processing.cfar == CfarType::ClutterMap) {
@@ -139,6 +140,7 @@ SimulationResult run_simulation(const Scenario& scenario, StageTimer& timer) {
         result.cpis.push_back(std::move(cpi_result));
     }
     result.tracks = tracker.tracks();
+    result.track_history = tracker.history();
     return result;
 }
 

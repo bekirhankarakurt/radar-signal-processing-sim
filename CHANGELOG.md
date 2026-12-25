@@ -14,6 +14,8 @@ project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `radar_sim ambiguity` command and `ambiguity_function()`: normalised delay x Doppler ambiguity surface of the transmit pulse, exported as `ambiguity.csv`.
 
 - Clutter-map CFAR, selected with `cfar = cmap`: each range-Doppler cell is compared with its own exponential average over earlier CPIs. `clutter_map_gain` and `clutter_map_warmup` set the averaging and the warm-up phase, and the threshold factor is solved for the design Pfa at every CPI. Available in `run`; `montecarlo` rejects it.
+- Kalman and IMM trackers, selected with `[tracker] filter = kalman` or `imm`. The default remains `alpha_beta`. Kalman is a 2-state constant-velocity filter on range and closing velocity with white-noise acceleration process noise, Joseph-form covariance updates and a Mahalanobis gate. IMM mixes that quiet model with a constant-acceleration manoeuvre model. Optional `[target] accel_mps2` drives the signal model, and `scenarios/manoeuvre.ini` shows the three filters on a closing acceleration.
+- Track-quality metrics: per-track hit ratio, mean NIS, 1-sigma and IMM manoeuvre probability, plus truth-referenced range/velocity RMSE, time to confirm, false confirmed tracks and track breaks. Written to `tracks.csv`, `track_quality.csv` and the run summary.
 
 ### Changed
 

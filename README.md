@@ -112,7 +112,7 @@ radar_sim --help | --version
 -q, --quiet          only print the summary and timing
 ```
 
-**`run` outputs:** `range_doppler.ppm` (last CPI with detection boxes), `range_doppler.csv` (dB, range × velocity), `detections.csv`, `tracks.csv`, `timing.csv` and `viewer.html` (all CPIs, with a slider, hover read-out and tracks). **`montecarlo` outputs:** `pd_curve.csv` and `timing.csv`. **`ambiguity` output:** `ambiguity.csv` (dB, delay × Doppler).
+**`run` outputs:** `range_doppler.ppm` (last CPI with detection boxes), `range_doppler.csv` (dB, range × velocity), `detections.csv`, `tracks.csv`, `track_quality.csv`, `timing.csv` and `viewer.html` (all CPIs, with a slider, hover read-out and tracks). **`montecarlo` outputs:** `pd_curve.csv` and `timing.csv`. **`ambiguity` output:** `ambiguity.csv` (dB, delay × Doppler).
 
 ### Scenario file reference
 
@@ -148,14 +148,21 @@ The format is INI. `;` and `#` start comments. Repeat `[target]` once per target
 | `[tracker]` | `confirm_hits`, `confirm_window` | `3`, `4` | M-of-N confirmation |
 | | `max_misses` | `3` | Consecutive misses before a confirmed track is deleted |
 | | `range_gate_m`, `velocity_gate_mps` | `60`, `4` | Association gates |
-| | `alpha`, `beta` | `0.6`, `0.2` | Range and velocity smoothing gains |
+| | `alpha`, `beta` | `0.6`, `0.2` | Range and velocity smoothing gains (`filter = alpha_beta`) |
+| | `filter` | `alpha_beta` | `alpha_beta`, `kalman` or `imm` |
+| | `process_accel_mps2` | `1` | Quiet CV white-noise acceleration sigma (Kalman / IMM) |
+| | `process_accel_manoeuvre_mps2` | `10` | IMM manoeuvre-model driving-noise sigma |
+| | `range_sigma_m`, `velocity_sigma_mps` | `0`, `0` | Measurement sigmas; `0` uses bin size / √12 |
+| | `gate_sigma` | `5` | Mahalanobis association gate in measurement sigmas |
+| | `imm_switch` | `0.05` | IMM mode-switch probability per CPI |
 | `[monte_carlo]` | `snr_min_db`, `snr_max_db`, `snr_step_db` | `0`, `20`, `1` | SNR sweep (SNR in the range-Doppler cell) |
 | | `trials`, `pfa_trials` | `200`, `20` | Trials per SNR and noise-only maps for Pfa |
 | | `swerling` | `1` | `0` or `1` |
 | | `range_m`, `velocity_mps` | mid-window, v_max/2 | Test target (snapped to bin centres) |
 | `[target]` | `range_m`, `velocity_mps`, `rcs_m2`, `swerling` | `0`, `0`, `1`, `0` | Velocity is positive when closing |
+| | `accel_mps2` | `0` | Closing acceleration; range follows −v t − ½ a t² |
 
-Shipped scenarios: `default.ini` (X-band, clutter + MTI), `barker13.ini` (same scene with a Barker-13 phase code and a rectangular range window), `p4.ini` (same scene with a 100-chip P4 code), `formation_os_cfar.ini` (CA vs OS masking), `monte_carlo.ini` (detection study) and `benchmark.ini` (S-band, 60 km, 128 pulses).
+Shipped scenarios: `default.ini` (X-band, clutter + MTI), `barker13.ini` (same scene with a Barker-13 phase code and a rectangular range window), `p4.ini` (same scene with a 100-chip P4 code), `formation_os_cfar.ini` (CA vs OS masking), `monte_carlo.ini` (detection study), `benchmark.ini` (S-band, 60 km, 128 pulses) and `manoeuvre.ini` (closing acceleration, IMM tracker).
 
 ### Recipes
 
@@ -207,6 +214,14 @@ CA-CFAR confirms 1 track, because the lead sits in the wingman's reference windo
 ./build/radar_sim run scenarios/default.ini -q --mti none --cfar cmap --cpis 20 -o out/cmap
 ```
 
+**8. Manoeuvring target.** `scenarios/manoeuvre.ini` flies one target with `accel_mps2 = 6` and `filter = imm`. Copy the file and switch `filter` to compare the three trackers on the same seed:
+
+```bash
+./build/radar_sim run scenarios/manoeuvre.ini -q -o out/manoeuvre
+```
+
+On this run the IMM keeps one confirmed track for all 16 CPIs (velocity RMSE 0.05 m/s, manoeuvre probability 0.99, 0 track breaks). The same detections with `filter = kalman` and `process_accel_mps2 = 0.4` give velocity RMSE 6.05 m/s and 4 breaks; `filter = alpha_beta` gives 7.85 m/s and 3 breaks.
+
 ## Signal-processing chain
 
 ```text
@@ -250,7 +265,7 @@ CA-CFAR confirms 1 track, because the lead sits in the wingman's reference windo
  +-------------------+
      |
      v
- +-------------------+   gated global nearest neighbour, alpha/beta smoothing,
+ +-------------------+   gated global nearest neighbour; alpha-beta, Kalman or IMM;
  | Tracker           |   M-of-N confirmation -> only confirmed tracks are displayed
  +-------------------+
      |
@@ -318,6 +333,20 @@ $$P_d^{\text{ideal}} = P_{fa}^{1/(1+\mathrm{SNR})}, \qquad P_d^{\text{CA}} = \le
 
 For Swerling 0 the reference is $P_d = Q_1\!\left(\sqrt{2\,\mathrm{SNR}}, \sqrt{-2\ln P_{fa}}\right)$, computed with the project's own Marcum-Q routine.
 
+### Tracker
+
+The default `filter = alpha_beta` is the original track-before-display loop: box gates, greedy nearest neighbour on the normalised range/velocity residuals, then
+
+$$R \leftarrow R_p + \alpha (z_R - R_p), \qquad v \leftarrow v + \beta (z_v - v).$$
+
+Existing scenarios keep that path, so their confirmed-track table is unchanged. `scenarios/default.ini` still reports tracks at 2457.4 m / 11.93 m/s, 4231.4 m / −9.01 m/s, 6922.6 m / −34.99 m/s and 10283.0 m / 61.99 m/s. Against truth the same run has range RMSE 0.26 m and velocity RMSE 0.03 m/s.
+
+`filter = kalman` is a constant-velocity Kalman filter on $[R, v]$ (closing velocity positive, so $R \leftarrow R - v\,\Delta t$). The unused third state stays 0. Both range and radial velocity are measured. Process noise is the white-noise acceleration model with sigma `process_accel_mps2`. Measurement sigmas come from `range_sigma_m` / `velocity_sigma_mps`, or from the range and Doppler bin sizes divided by $\sqrt{12}$ when those keys are 0. The covariance update is the Joseph form. Association still respects the box gates, and also requires the Mahalanobis distance squared to be at most `gate_sigma`$^2$, using the innovation covariance. The revisit $\Delta t$ is the CPI interval, including any CPIs the track missed.
+
+`filter = imm` runs that quiet CV model together with a constant-acceleration manoeuvre model, mixes the two states with `imm_switch`, updates the mode probabilities from the innovation likelihoods in the log domain, and reports the combined estimate. The manoeuvre-model driving noise is `process_accel_manoeuvre_mps2`.
+
+Each track records hit ratio, mean normalised innovation squared, range and velocity 1-sigma, and the IMM manoeuvre probability. `track_quality.csv` assigns every confirmed track to the nearest truth target inside `range_gate_m` and writes range RMSE, velocity RMSE, time to confirm, track breaks and the number of false confirmed tracks. On `scenarios/default.ini` every real target confirms at 1.00 s with 0 breaks and 0 false confirmed tracks.
+
 ## Design trade-offs
 
 | Decision | Why | Cost |
@@ -332,6 +361,7 @@ For Swerling 0 the reference is $P_d = Q_1\!\left(\sqrt{2\,\mathrm{SNR}}, \sqrt{
 | Tapered windows | −35 to −43 dB sidelobes keep strong targets from masking weak ones | Wider main lobes and 1–1.5 dB SNR loss. They also correlate the reference cells, so measured Pfa is about 2x the design value (it matches when both windows are rectangular) |
 | Deterministic per-pulse RNG streams (xoshiro256**) | Bit-identical results for any OpenMP thread count | One seed derivation per pulse, clutter cell and trial |
 | Track-before-display (M-of-N) | Isolated false alarms never reach the display | Tracks are confirmed 2–3 CPIs after first detection |
+| Kalman / IMM beside alpha-beta | Uses both measurements, a real revisit interval and a manoeuvre model | Extra state; alpha-beta remains the default so old scenarios stay bit-identical |
 
 ## Results: Pd and Pfa
 
@@ -379,7 +409,7 @@ The memory-bound stages (corner turn, MTI, CFAR) scale less well than the FFT st
 ctest --test-dir build --output-on-failure
 ```
 
-There are 14 dependency-free test executables with 105 cases in total and about 95% line coverage. Each checks an analytic expectation instead of a stored output:
+There are 14 dependency-free test executables with 112 cases in total and about 95% line coverage. Each checks an analytic expectation instead of a stored output:
 
 | Area | Checks |
 |---|---|
@@ -390,7 +420,8 @@ There are 14 dependency-free test executables with 105 cases in total and about 
 | Doppler / MTI | Tone lands in bin k, coherent gain, noise preserved, DC cancelled, \|H(f)\|² matches theory |
 | CFAR | α closed forms, empirical Pfa within ±15% of 10⁻³ on 1 M cells (CA and OS) and within a few standard errors of 10⁻² (GO and SO), Doppler wrap, OS and SO resist masking where CA fails, GO has fewer clutter-edge false alarms than CA |
 | Clutter map | α inverts the explicit product and reduces to CA-CFAR, empirical Pfa within 5 standard errors of 10⁻² after the warm-up, in the transient and in the steady state, detection beside a 30 dB clutter edge where CA fails, self-masking of a stationary target, warm-up without detections |
-| Chain | Radar equation by hand, peak SNR = sample SNR + gains (±0.2 dB), Doppler sign, MTI clutter suppression > 30 dB, Barker-13 and P4 scenario ranges, determinism across thread counts, tracks confirmed |
+| Chain | Radar equation by hand, peak SNR = sample SNR + gains (±0.2 dB), Doppler sign, MTI clutter suppression > 30 dB, Barker-13 and P4 scenario ranges, determinism across thread counts, tracks confirmed, accelerating-target kinematics |
+| Tracker | Alpha-beta confirmation and gates, Kalman covariance stays symmetric positive definite and grows while coasting, IMM manoeuvre probability rises and beats a quiet Kalman on a seeded manoeuvre, hand-made quality metrics |
 | Statistics | Marcum Q vs independent series, textbook Pd = 0.9 SNRs (13.2 / 21.1 dB) |
 | Monte Carlo | Simulated Swerling 1 Pd within 0.08 of the CA-CFAR closed form |
 
@@ -433,7 +464,9 @@ CI runs GCC and Clang Release builds with `-Werror`, an ASan/UBSan job, a build 
 │   ├── cfar.hpp                  # CA / GO / SO / OS 2-D CFAR
 │   ├── clutter_map.hpp           # clutter-map CFAR over CPIs
 │   ├── clustering.hpp            # connected components + centroid
-│   ├── tracker.hpp               # M-of-N track-before-display
+│   ├── tracker.hpp               # M-of-N track-before-display, alpha-beta / Kalman / IMM
+│   ├── kalman.hpp                # CV, CA and IMM filters
+│   ├── metrics.hpp               # track-quality scores against truth
 │   ├── chain.hpp                 # ProcessingChain, run_simulation
 │   ├── statistics.hpp            # Marcum Q, analytic Pd
 │   ├── monte_carlo.hpp           # Pd vs SNR, empirical Pfa
@@ -442,7 +475,7 @@ CI runs GCC and Clang Release builds with `-Werror`, an ASan/UBSan job, a build 
 │   └── viewer_template.hpp       # embedded HTML/JS canvas viewer
 ├── src/                          # implementations of the headers above
 ├── tests/                        # 14 CTest executables + minimal test harness
-├── scenarios/                    # default, barker13, p4, formation_os_cfar, monte_carlo, benchmark
+├── scenarios/                    # default, barker13, p4, formation_os_cfar, monte_carlo, benchmark, manoeuvre
 ├── docs/                         # demo.gif, demo.tape (vhs), range_doppler.png, Pages index
 ├── .github/workflows/            # ci, codeql, pages (docs + coverage), release
 ├── CMakeLists.txt  Doxyfile  .clang-tidy  .cppcheck-suppressions
@@ -461,7 +494,7 @@ CI runs GCC and Clang Release builds with `-Werror`, an ASan/UBSan job, a build 
 - [x] GO/SO-CFAR
 - [x] Clutter-map CFAR
 - [ ] Sidelobe blanking of strong-target range/Doppler sidelobes
-- [ ] Kalman-filter tracker with IMM and track-quality metrics
+- [x] Kalman-filter tracker with IMM and track-quality metrics
 - [ ] Single-precision / SIMD FFT path
 
 ## License

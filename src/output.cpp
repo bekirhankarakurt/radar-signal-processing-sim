@@ -1,6 +1,7 @@
 #include "radar/output.hpp"
 
 #include "radar/complex_math.hpp"
+#include "radar/metrics.hpp"
 #include "radar/viewer_template.hpp"
 
 #include <algorithm>
@@ -145,11 +146,29 @@ void write_detections_csv(const std::filesystem::path& path, const std::vector<D
 
 void write_tracks_csv(const std::filesystem::path& path, const std::vector<Track>& tracks) {
     auto out = open_output(path);
-    out << "id,status,range_m,velocity_mps,snr_db,hits,first_cpi,last_cpi\n";
+    out << "id,status,range_m,velocity_mps,snr_db,hits,first_cpi,last_cpi,hit_ratio,mean_nis,range_sigma_m,"
+           "velocity_sigma_mps,manoeuvre_prob\n";
     for (const auto& t : tracks) {
         out << t.id << "," << to_string(t.status) << "," << t.range_m << "," << t.velocity_mps << "," << t.snr_db
-            << "," << t.hits << "," << t.first_cpi << "," << t.last_cpi << "\n";
+            << "," << t.hits << "," << t.first_cpi << "," << t.last_cpi << "," << t.hit_ratio << "," << t.mean_nis
+            << "," << t.range_sigma_m << "," << t.velocity_sigma_mps << "," << t.manoeuvre_prob << "\n";
     }
+}
+
+void write_track_quality_csv(const std::filesystem::path& path, const TrackQualityReport& report) {
+    auto out = open_output(path);
+    out << "target,range_rmse_m,velocity_rmse_mps,time_to_confirm_s,track_breaks,assigned_samples\n";
+    for (const auto& t : report.targets) {
+        out << t.target_index + 1 << "," << t.range_rmse_m << "," << t.velocity_rmse_mps << ",";
+        if (std::isnan(t.time_to_confirm_s)) {
+            out << ",";
+        } else {
+            out << t.time_to_confirm_s << ",";
+        }
+        out << t.track_breaks << "," << t.assigned_samples << "\n";
+    }
+    out << "all," << report.range_rmse_m << "," << report.velocity_rmse_mps << ",," << report.false_confirmed_tracks
+        << "," << report.confirmed_tracks << "\n";
 }
 
 void write_timing_csv(const std::filesystem::path& path, const StageTimer& timer, std::size_t cpis) {
@@ -279,7 +298,8 @@ void write_html_viewer(const std::filesystem::path& path, const Scenario& scenar
             continue;
         }
         data << (first_track ? "" : ",") << "[" << t.id << "," << t.range_m << "," << t.velocity_mps << ","
-             << t.snr_db << "," << t.hits << "," << t.first_cpi << "," << t.last_cpi << "]";
+             << t.snr_db << "," << t.hits << "," << t.first_cpi << "," << t.last_cpi << "," << t.hit_ratio << ","
+             << t.mean_nis << "," << t.range_sigma_m << "," << t.velocity_sigma_mps << "," << t.manoeuvre_prob << "]";
         first_track = false;
     }
     data << "]}";
@@ -351,6 +371,34 @@ void print_tracks(std::ostream& os, const std::vector<Track>& tracks) {
         os << "  " << std::left << std::setw(5) << t.id << std::right << std::setw(12) << std::setprecision(1)
            << t.range_m << std::setw(12) << std::setprecision(2) << t.velocity_mps << std::setw(10)
            << std::setprecision(1) << t.snr_db << std::setw(7) << t.hits << std::setw(11) << span.str() << "\n";
+    }
+    os.unsetf(std::ios::floatfield);
+    os << std::left;
+}
+
+void print_track_quality(std::ostream& os, const std::vector<Track>& tracks, const TrackQualityReport& report) {
+    os << "\nTrack quality\n";
+    os << std::fixed;
+    for (const auto& t : tracks) {
+        if (t.status != TrackStatus::Confirmed) {
+            continue;
+        }
+        os << "  id " << t.id << "  hit ratio " << std::setprecision(2) << t.hit_ratio << "  mean NIS "
+           << std::setprecision(2) << t.mean_nis << "  1-sigma " << std::setprecision(1) << t.range_sigma_m << " m / "
+           << std::setprecision(2) << t.velocity_sigma_mps << " m/s  manoeuvre p " << std::setprecision(2)
+           << t.manoeuvre_prob << "\n";
+    }
+    os << "  range RMSE " << std::setprecision(2) << report.range_rmse_m << " m, velocity RMSE "
+       << report.velocity_rmse_mps << " m/s, false confirmed tracks " << report.false_confirmed_tracks << "\n";
+    for (const auto& t : report.targets) {
+        os << "  target " << t.target_index + 1 << ": ";
+        if (std::isnan(t.time_to_confirm_s)) {
+            os << "not confirmed";
+        } else {
+            os << "time to confirm " << std::setprecision(2) << t.time_to_confirm_s << " s";
+        }
+        os << ", breaks " << t.track_breaks << ", range RMSE " << t.range_rmse_m << " m, velocity RMSE "
+           << t.velocity_rmse_mps << " m/s\n";
     }
     os.unsetf(std::ios::floatfield);
     os << std::left;

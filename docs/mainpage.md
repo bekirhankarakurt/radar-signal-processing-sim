@@ -16,7 +16,8 @@ detection analysis. No third-party dependencies.
 | Doppler | radar::DopplerProcessor |
 | Detection | radar::CfarDetector (CA/GO/SO via summed-area table, OS via `nth_element`), radar::ClutterMapCfar (per-cell average over CPIs) |
 | Clustering | radar::cluster_detections() |
-| Tracking | radar::Tracker (M-of-N confirmation, alpha-beta smoothing) |
+| Tracking | radar::Tracker (M-of-N confirmation; alpha-beta, Kalman or IMM) |
+| Track quality | radar::evaluate_track_quality() |
 | Whole chain | radar::ProcessingChain, radar::run_simulation() |
 | Pd / Pfa study | radar::run_monte_carlo(), radar/statistics.hpp |
 | Waveform analysis | radar::ambiguity_function() |

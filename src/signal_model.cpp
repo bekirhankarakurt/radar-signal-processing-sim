@@ -100,9 +100,10 @@ std::vector<TargetEcho> SignalModel::echoes_for_cpi(std::size_t cpi) const {
         Xoshiro256 rng(mix_seed(scenario_.seed, 0xEC40ULL + i, cpi));
         // Swerling 1: exponentially distributed RCS, constant within a CPI, independent between CPIs.
         const double rcs = t.swerling == Swerling::One ? t.rcs_m2 * rng.exponential() : t.rcs_m2;
-        const double range = t.range_m - t.velocity_mps * cpi_start;
+        const double range = target_range_at(t, cpi_start);
+        const double velocity = target_velocity_at(t, cpi_start);
         const double amplitude = std::sqrt(single_sample_snr(radar, range, rcs));
-        echoes.push_back({range, t.velocity_mps, amplitude * cis(2.0 * kPi * rng.uniform())});
+        echoes.push_back({range, velocity, amplitude * cis(2.0 * kPi * rng.uniform())});
     }
     return echoes;
 }

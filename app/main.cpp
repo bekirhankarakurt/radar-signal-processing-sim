@@ -2,6 +2,7 @@
 #include "radar/chain.hpp"
 #include "radar/complex_math.hpp"
 #include "radar/config.hpp"
+#include "radar/metrics.hpp"
 #include "radar/monte_carlo.hpp"
 #include "radar/output.hpp"
 #include "radar/signal_model.hpp"
@@ -280,6 +281,8 @@ int run(const Options& o) {
         }
     }
     radar::print_tracks(std::cout, result.tracks);
+    const radar::TrackQualityReport quality = radar::evaluate_track_quality(scenario, result);
+    radar::print_track_quality(std::cout, result.tracks, quality);
     {
         const auto s = timer.scope("output");
         const auto& last = result.cpis.back();
@@ -287,12 +290,14 @@ int run(const Options& o) {
         radar::write_rd_csv(o.output / "range_doppler.csv", last.rd_map, result.axes);
         radar::write_detections_csv(o.output / "detections.csv", result.detections);
         radar::write_tracks_csv(o.output / "tracks.csv", result.tracks);
+        radar::write_track_quality_csv(o.output / "track_quality.csv", quality);
         radar::write_html_viewer(o.output / "viewer.html", scenario, result);
     }
     radar::write_timing_csv(o.output / "timing.csv", timer, scenario.cpis);
     radar::print_timing(std::cout, timer, scenario.cpis, result.raw_samples);
     std::cout << "\nOutputs in " << o.output.string()
-              << "/: range_doppler.ppm, range_doppler.csv, detections.csv, tracks.csv, timing.csv, viewer.html\n";
+              << "/: range_doppler.ppm, range_doppler.csv, detections.csv, tracks.csv, track_quality.csv, timing.csv, "
+                 "viewer.html\n";
     return EXIT_SUCCESS;
 }
 

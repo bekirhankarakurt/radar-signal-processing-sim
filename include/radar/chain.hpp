@@ -61,6 +61,7 @@ struct SimulationResult {
     std::vector<CpiResult> cpis;
     std::vector<Detection> detections;  ///< All CPIs, in order.
     std::vector<Track> tracks;          ///< Final track table (all states).
+    std::vector<TrackSnapshot> track_history;  ///< Live tracks after every CPI, for quality metrics.
     RangeDopplerAxes axes;
     std::size_t raw_samples = 0;        ///< Complex samples processed across all CPIs.
 };
